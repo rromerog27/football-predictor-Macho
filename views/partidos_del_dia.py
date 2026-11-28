@@ -38,6 +38,9 @@ from src import market_picks as mp
 from src import markets
 from src import performance as perf
 from src import value_history as vh
+from src.utils import get_logger
+
+logger = get_logger(__name__)
 
 MODEL_TTL_S = 3 * 3600  # igual que la caché del año/temporada en curso: el modelo ve los resultados nuevos
 DAY_TTL_S = 10 * 60
@@ -1097,6 +1100,9 @@ def _day_context(tz: str) -> DayContext | None:
                                     lineups=_row_lineups(code, row))
         except mm.PredictionError as exc:
             error = str(exc)
+        except Exception:  # un fallo inesperado deja ese partido sin pronóstico, no tumba la página del día
+            logger.exception("Pronóstico fallido: %s %s - %s", code, row["home"], row["away"])
+            error = "Sin pronóstico: falló el cálculo de este partido (error interno, quedó registrado)."
         items.append(DayItem(_safe_key(row["id"]), code, row, pred, error, *_team_ids(row)))
     return DayContext(day, items, models, query, mm.utc_now())
 

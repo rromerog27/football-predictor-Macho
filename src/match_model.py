@@ -395,8 +395,9 @@ def team_snapshot(index: MatchIndex, team: str, venue: str, cutoff: pd.Timestamp
 
 def team_leagues(h: np.ndarray, a: np.ndarray, comp: np.ndarray, n_teams: int, league_ids: np.ndarray) -> np.ndarray:
     """Liga de cada equipo en la ventana: la competición (sin copas) en la que más jugó. Los equipos que
-    solo jugaron copas (ligas fuera del pool) forman un grupo aparte."""
-    n_comp = int(comp.max()) + 1 if len(comp) else 1
+    solo jugaron copas (ligas fuera del pool) forman un grupo aparte. Una liga del índice sin partidos en la
+    ventana (p. ej. la división inferior de la que ESPN dejó de publicar datos) queda como una columna vacía."""
+    n_comp = max(int(comp.max()) + 1 if len(comp) else 1, int(league_ids.max()) + 1 if len(league_ids) else 1)
     counts = np.zeros((n_teams, n_comp))
     np.add.at(counts, (h, comp), 1)
     np.add.at(counts, (a, comp), 1)
