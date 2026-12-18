@@ -22,3 +22,6 @@ data/espn_cache/
 
 # Caché de football-data.co.uk (src/football_data_source.py; se regenera sola).
 data/football_data_cache/
+
+# Caché de la NBA (src/nba_source.py; se regenera sola).
+data/nba_cache/

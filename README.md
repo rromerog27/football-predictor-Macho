@@ -214,7 +214,7 @@ football_predictor/
 
 | Archivo | Responsabilidad |
 |---|---|
-| `app.py` | Punto de entrada: configuración común y navegación (`st.navigation`) entre las dos páginas. Recarga los módulos de `src/` que cambiaron en disco (Streamlit Cloud puede actualizar el código sin reiniciar el proceso). |
+| `app.py` | Punto de entrada: configuración común y navegación (`st.navigation`) entre las páginas. Recarga los módulos de `src/` que cambiaron en disco (Streamlit Cloud puede actualizar el código sin reiniciar el proceso). |
 | `views/predictor.py` | Página del predictor: sidebar, pestañas, y llama a las funciones de `src/` para mostrar resultados. No contiene lógica de negocio. |
 | `src/data_loader.py` | Lee archivos Excel/CSV, lista hojas de Excel, descarta columnas de cuotas de apuestas cuando detecta el formato football-data.co.uk, y genera el resumen técnico del archivo (filas, columnas, faltantes, duplicados). |
 | `src/column_mapper.py` | Detecta automáticamente qué columna del archivo corresponde a cada campo canónico (equipo local, goles, fecha, etc.), con nombres alternativos como respaldo. Infiere la temporada a partir de las fechas y detecta la competición cuando hay un único valor. |
@@ -240,6 +240,9 @@ football_predictor/
 | `src/odds_compare.py` | Comparador de cuotas: probabilidad justa de 20 apuestas desde las cuotas de referencia sin margen (método de potencia, `match_model.devig`), cuota justa y mínima, y el veredicto, la ganancia esperada y el monto (Kelly) de la cuota de tu casa. |
 | `src/backtest.py` | Cruza las predicciones de validación con las cuotas de cierre (football-data.co.uk o ESPN) y compara log loss, mezcla modelo + mercado, Over/Under y ROI simulado. |
 | `src/espn_source.py` | Descarga y caché del marcador de ESPN (resultados, tiros, córners, tarjetas, calendario, campo neutral, estadio, cuotas de DraftKings) y cálculo del xG aproximado con tiros. |
+| `views/nba.py` | Página NBA, con tres vistas: los partidos del día con las cuotas de DraftKings sin margen y el modelo al lado, el ranking de equipos del modelo y su rendimiento contra el cierre de la casa. Solo presenta. |
+| `src/nba_source.py` | Descarga y caché del marcador de la NBA en ESPN (mes a mes: resultados, estadísticas de equipo, cuotas de DraftKings de los partidos por jugar) y de las cuotas de cierre de los ya jugados desde la ficha de cada partido. |
+| `src/nba_model.py` | Modelo de equipos de la NBA (ataque y defensa por puntos con localía y cansancio, ponderado por recencia), sus probabilidades de ganador, spread y total, el pronóstico día a día sin datos del futuro y la comparación con la casa. |
 | `src/visualizations.py` | Construye los gráficos Plotly (barras, radar, evolución de forma, mapas de calor, importancia de variables) a partir de datos ya calculados. |
 | `src/utils.py` | Funciones auxiliares compartidas: división segura, formateo de porcentajes/métricas, logging, semilla aleatoria y umbrales de suficiencia de datos. |
 
@@ -990,6 +993,54 @@ tarjetas):
   sin contar empates (77% en el cuarto de partidos más desparejos).
 - No hay cuotas pasadas de córners ni de tarjetas: no se puede comprobar si
   el modelo le gana al mercado, solo sus aciertos.
+
+## NBA (diciembre de 2026)
+
+Página **NBA** en la sección Básquetbol. Datos de ESPN (`src/nba_source.py`): el
+marcador mes a mes (`dates=AAAAMM`) trae resultados y estadísticas de equipo de
+cada partido desde al menos 2015, y para los partidos por jugar las cuotas de
+DraftKings (ganador, spread y total, de apertura y de cierre). Las cuotas de los
+partidos ya jugados salen de la ficha de cada uno; ESPN las guarda desde
+2025-26 (en 2023-24 y 2024-25 no hay). La ficha también trae la estadística de
+cada jugador por partido y ESPN publica el reporte de lesionados: es la base del
+paso siguiente (ajustar por ausencias).
+
+**Modelo de equipos** (`src/nba_model.py`). Cada partido da dos filas, los puntos
+de cada equipo: media + ataque del equipo + defensa del rival + localía +
+cansancio (jugar la segunda noche seguida, propio y del rival). Mínimos
+cuadrados ponderados con ridge, vida media de 60 días y 0.8 de peso por
+temporada hacia atrás. Los parámetros se eligieron en 2024-25 (1.321 partidos
+pronosticados día a día); las diferencias entre combinaciones fueron chicas.
+De la diferencia y el total esperados salen las probabilidades con una normal
+(desviaciones de 14.2 y 18.4 puntos, el error medido en 2024-25). Al 18/12/2026
+la localía vale 1.6 puntos y la segunda noche seguida −0.5 puntos propios y
++1.2 para el rival.
+
+**Contra la casa** (1.463 partidos con cuotas de cierre de DraftKings, cada
+pronóstico hecho solo con los días anteriores):
+
+| | Casa (cierre) | Modelo |
+|---|---|---|
+| Error típico de la diferencia de puntos | 14.17 | 14.78 |
+| Error típico del total | 18.17 | 18.92 |
+| Log loss del ganador | 0.584 | 0.612 |
+| Acierto del ganador | 68.0% | 67.4% |
+
+- La casa gana en las dos temporadas y en las tres medidas. Mezclar el modelo
+  con la casa no mejora: el error de la diferencia sube de 14.17 a 14.18 con
+  10% de modelo y a 14.35 con 50%.
+- Apostar donde el modelo no está de acuerdo con el **cierre** pierde: entre
+  −4% y −9% en spread y total, según cuánto se separe.
+- El modelo sí se adelanta en parte a cómo se **mueve** la línea: lo que se
+  separa de la apertura correlaciona 0.22 (diferencia) y 0.27 (total) con el
+  movimiento de apertura a cierre.
+- **Totales con la línea de apertura**, cuando el modelo se separa 3 puntos o
+  más: el lado del modelo salió 267 de 494 (54.0%) en 2025-26 y 102 de 193
+  (52.8%) en 2026-27. A −110 hace falta 52.4%: es una ventaja chica y puede ser
+  suerte. La página lo marca en el partido ("se inclina por el más/menos")
+  y la vista Rendimiento lo sigue con los partidos nuevos.
+- Por eso la página muestra primero la casa (sin margen, método de potencia)
+  y el modelo como segunda opinión, igual que en el fútbol.
 
 ## Formato de archivo esperado
 

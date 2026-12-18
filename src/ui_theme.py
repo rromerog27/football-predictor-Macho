@@ -314,7 +314,7 @@ def inject_global_css() -> str:
 
 # Páginas de la app (url_path de st.navigation en app.py; "" es la de inicio): el tema elegido se
 # guarda para todas, porque Streamlit lo recuerda por ruta.
-APP_PAGES = ("", "partidos", "predictor", "fc27")
+APP_PAGES = ("", "partidos", "predictor", "nba", "fc27")
 
 
 def theme_toggle_html() -> str:
