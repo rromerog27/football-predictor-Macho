@@ -240,9 +240,9 @@ football_predictor/
 | `src/odds_compare.py` | Comparador de cuotas: probabilidad justa de 20 apuestas desde las cuotas de referencia sin margen (método de potencia, `match_model.devig`), cuota justa y mínima, y el veredicto, la ganancia esperada y el monto (Kelly) de la cuota de tu casa. |
 | `src/backtest.py` | Cruza las predicciones de validación con las cuotas de cierre (football-data.co.uk o ESPN) y compara log loss, mezcla modelo + mercado, Over/Under y ROI simulado. |
 | `src/espn_source.py` | Descarga y caché del marcador de ESPN (resultados, tiros, córners, tarjetas, calendario, campo neutral, estadio, cuotas de DraftKings) y cálculo del xG aproximado con tiros. |
-| `views/nba.py` | Página NBA, con tres vistas: los partidos del día con las cuotas de DraftKings sin margen y el modelo al lado, el ranking de equipos del modelo y su rendimiento contra el cierre de la casa. Solo presenta. |
+| `views/nba.py` | Página NBA, con cuatro vistas: los partidos del día con las cuotas de DraftKings sin margen y el modelo al lado, los picks del día con su récord, el ranking de equipos del modelo y su rendimiento contra el cierre de la casa. Solo presenta. |
 | `src/nba_source.py` | Descarga y caché del marcador de la NBA en ESPN (mes a mes: resultados, estadísticas de equipo, cuotas de DraftKings de los partidos por jugar) y de las cuotas de cierre de los ya jugados desde la ficha de cada partido. |
-| `src/nba_model.py` | Modelo de equipos de la NBA (ataque y defensa por puntos con localía y cansancio, ponderado por recencia), sus probabilidades de ganador, spread y total, el pronóstico día a día sin datos del futuro y la comparación con la casa. |
+| `src/nba_model.py` | Modelo de equipos de la NBA (ataque y defensa por puntos con localía y cansancio, ponderado por recencia), sus probabilidades de ganador, spread y total, el pronóstico día a día sin datos del futuro, la comparación con la casa y las reglas de picks (totales y ganador) con su récord. |
 | `src/visualizations.py` | Construye los gráficos Plotly (barras, radar, evolución de forma, mapas de calor, importancia de variables) a partir de datos ya calculados. |
 | `src/utils.py` | Funciones auxiliares compartidas: división segura, formateo de porcentajes/métricas, logging, semilla aleatoria y umbrales de suficiencia de datos. |
 
@@ -1041,6 +1041,32 @@ pronóstico hecho solo con los días anteriores):
   y la vista Rendimiento lo sigue con los partidos nuevos.
 - Por eso la página muestra primero la casa (sin margen, método de potencia)
   y el modelo como segunda opinión, igual que en el fútbol.
+
+**Picks** (vista Picks; reglas en `src/nba_model.py`, récord con el pronóstico
+día a día de cada partido jugado). Al 18/12/2026, 2025-26 | 2026-27:
+
+| Pick | Salieron | ROI |
+|---|---|---|
+| Total, línea a favor (el pick) | 62% (167 de 268) \| 61% (64 de 105) | +18% |
+| Total, línea quieta | 43% (26 de 60) \| 40% (8 de 20) | −19% |
+| Total, línea en contra | 45% (76 de 170) \| 44% (30 de 68) | −15% |
+| Ganador, fijo (85%+) | 86% (25 de 29) \| 88% (7 de 8) | −7% |
+| Ganador, intermedio (75–85%) | 84% (125 de 148) \| 80% (45 de 56) | −5% |
+| Ganador, arriesgado (65–75%) | 80% (204 de 255) \| 73% (69 de 94) | 0% |
+
+- **Total**: el modelo se separa 3 puntos o más de la apertura de DraftKings y
+  la línea ya se movió al menos medio punto hacia el modelo. Se cuenta a la
+  línea de apertura y a −110. El modelo solo ganó cuando el mercado terminó
+  dándole la razón: con la línea quieta o en contra pierde, y a la línea de
+  cierre los mismos picks quedan en 50%. Sacarle ese ROI pide conseguir la
+  apertura cuando DraftKings ya se movió (una casa más lenta). El movimiento
+  explica buena parte: apostar a la apertura hacia donde se movió la línea,
+  sin el modelo, salió 57% | 59%; con el modelo de acuerdo, 62% | 61%.
+- **Ganador**: favorito en el que coinciden la casa (sin margen) y el modelo,
+  con lo menos de las dos probabilidades. Aciertan lo que dicen, pero a la
+  cuota de cierre no dejan ganancia: sirven para armar parlays.
+- Los spreads quedan afuera: frente a la apertura salieron 53% en 2025-26 y
+  46% en 2026-27 (no se sostiene).
 
 ## Formato de archivo esperado
 

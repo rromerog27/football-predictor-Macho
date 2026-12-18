@@ -132,3 +132,54 @@ def test_market_probability_and_evaluation():
     # totales con la apertura: se separa 3+ en el 1 (más, salió 210 = push → no cuenta) y el 2 (menos, salió 205 → acierta)
     assert (e["total_open_hits"], e["total_open_bets"]) == (1, 1)
     assert e["margin_rmse_market"] == pytest.approx(np.sqrt(((10 - 5.5) ** 2 + (-5 + 1.5) ** 2 + (20 - 6.5) ** 2) / 3))
+
+
+def test_total_pick_status_and_result():
+    assert nm.total_pick(224.0, 222.5, 223.0) is None  # se separa menos de TOTAL_EDGE
+    assert nm.total_pick(230.0, np.nan, 223.0) is None
+    over = nm.total_pick(228.0, 222.5, 224.5)
+    assert over.side == 1 and over.label == "Más" and over.text() == "Más de 222.5"
+    assert over.edge == pytest.approx(5.5) and over.move == pytest.approx(2.0) and over.status == "a favor"
+    assert (over.result(230), over.result(222.5), over.result(220)) == (1, 0, -1)
+    under = nm.total_pick(210.0, 215.5, 216.5)
+    assert under.side == -1 and under.move == pytest.approx(-1.0) and under.status == "en contra"
+    assert under.result(210) == 1 and under.result(220) == -1
+    assert nm.total_pick(210.0, 215.5, 215.5).status == "quieta"
+    assert nm.total_pick(219.0, 215.5, 215.25).status == "quieta"  # menos de medio punto en contra
+    assert nm.total_pick(219.0, 215.5, 215.0).status == "en contra"
+
+
+def test_winner_pick_tiers():
+    assert nm.winner_pick(None, 0.9) is None
+    assert nm.winner_pick(0.7, 0.4) is None  # no coinciden en el favorito
+    assert nm.winner_pick(0.6, 0.8) is None  # lo menos de los dos queda por debajo de 65%
+    home = nm.winner_pick(0.9, 0.8)
+    assert home.home and home.p == pytest.approx(0.8) and home.tier == "Intermedio"
+    assert home.fair_odds == pytest.approx(1.25)
+    away = nm.winner_pick(0.1, 0.12)
+    assert not away.home and away.p == pytest.approx(0.88) and away.tier == "Fijo"
+    assert nm.winner_pick(0.3, 0.32).tier == "Arriesgado"
+
+
+def test_pick_history_and_summary():
+    day = pd.Timestamp("2026-12-01")
+    wf = pd.DataFrame({
+        "id": ["1", "2", "3"], "date": pd.to_datetime(["2026-12-02T00:00Z"] * 3), "day": [day] * 3,
+        "season": [2027] * 3, "completed": [True] * 3, "home_abbr": ["BOS", "LAL", "NY"],
+        "away_abbr": ["UTAH", "GS", "MIA"], "home_score": [120, 100, 110], "away_score": [100, 105, 108],
+        "pred_total": [226.0, 200.0, 218.0], "total_open": [221.0, 208.0, 218.5], "total": [223.0, 209.0, 218.5],
+        "ml_home": [1.15, 2.0, 1.9], "ml_away": [6.0, 1.85, 1.95], "p_home": [0.9, 0.5, 0.5],
+    })
+    hist = nm.pick_history(wf)
+    totals = hist[hist["kind"] == "Total"].set_index("id")
+    # 1: más de 221 con la línea a favor, salió 220 → perdió; 2: menos de 208 con la línea en contra, salió 205 → ganó
+    assert totals.loc["1", "status"] == "a favor" and totals.loc["1", "result"] == -1
+    assert totals.loc["2", "status"] == "en contra" and totals.loc["2", "result"] == 1
+    assert "3" not in totals.index
+    win = hist[hist["kind"] != "Total"]
+    assert list(win["id"]) == ["1"] and win["text"].iloc[0] == "Gana BOS" and win["result"].iloc[0] == 1
+    s = nm.pick_summary(hist).set_index(["kind", "status"])
+    assert s.loc[("Total", "a favor"), "hits"] == 0 and s.loc[("Total", "en contra"), "rate"] == 1.0
+    tier = win["kind"].iloc[0]
+    assert s.loc[(tier, ""), "roi"] == pytest.approx(0.15)
+    assert nm.pick_summary(hist.iloc[0:0]).empty

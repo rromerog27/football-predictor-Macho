@@ -210,6 +210,147 @@ def _side_hits(edge: pd.Series, result: pd.Series) -> tuple[int, int]:
     return int(((edge[keep] > 0) == (result[keep] > 0)).sum()), int(keep.sum())
 
 
+# ---------------------------------------------------------------------------
+# Picks
+# ---------------------------------------------------------------------------
+
+# Un total se mueve de a medio punto. Medido en 2025-26 | 2026-27 (apostando a la línea de apertura, cuota −110),
+# los totales con el modelo a 3+ puntos de la apertura según hacia dónde se movió la línea hasta el cierre:
+#   hacia el modelo  165/265 (62.3%) | 64/105 (61.0%)
+#   no se movió       26/59  (44.1%) |  8/20  (40.0%)
+#   contra el modelo  76/170 (44.7%) | 30/68  (44.1%)
+# El modelo solo ganó cuando el mercado terminó dándole la razón; a la línea de cierre no gana (~50%).
+MOVE_MIN = 0.5
+
+
+@dataclass(frozen=True)
+class TotalPick:
+    side: int                         # +1 más, −1 menos
+    model: float                      # total del modelo
+    line_open: float                  # línea de apertura de la casa
+    line_now: float                   # línea actual (o de cierre, en un partido jugado)
+
+    @property
+    def edge(self) -> float:
+        """Puntos que el modelo se separa de la apertura, hacia su lado (siempre ≥ TOTAL_EDGE)."""
+        return (self.model - self.line_open) * self.side
+
+    @property
+    def move(self) -> float:
+        """Cuánto se movió la línea desde la apertura hacia el lado del modelo (negativo: en contra)."""
+        return (self.line_now - self.line_open) * self.side
+
+    @property
+    def status(self) -> str:
+        """"a favor": la línea ya se movió hacia el modelo (es el pick); "quieta": todavía no; "en contra"."""
+        if self.move >= MOVE_MIN:
+            return "a favor"
+        return "en contra" if self.move <= -MOVE_MIN else "quieta"
+
+    @property
+    def label(self) -> str:
+        return "Más" if self.side > 0 else "Menos"
+
+    def text(self, line: float | None = None) -> str:
+        return f"{self.label} de {self.line_open if line is None else line:.1f}"
+
+    def result(self, points: float) -> int:
+        """+1 ganó, −1 perdió, 0 push, apostando a la línea de apertura."""
+        return int(np.sign((points - self.line_open) * self.side))
+
+
+def total_pick(pred_total: float, total_open: float, total_now: float) -> TotalPick | None:
+    """Pick de total cuando el modelo se separa `TOTAL_EDGE` puntos o más de la apertura (None si no)."""
+    vals = np.array([pred_total, total_open, total_now], dtype=float)
+    if not np.all(np.isfinite(vals)) or abs(vals[0] - vals[1]) < TOTAL_EDGE:
+        return None
+    return TotalPick(side=1 if vals[0] > vals[1] else -1, model=float(vals[0]), line_open=float(vals[1]),
+                     line_now=float(vals[2]))
+
+
+# Ganador: favorito en el que coinciden la casa (sin margen) y el modelo, con la probabilidad más baja de las dos.
+# En 2025-26 | 2026-27 los aciertos siguen a la probabilidad, pero a la cuota de cierre no dejan ganancia: sirven
+# para armar parlays, no como apuesta de valor.
+WINNER_TIERS = (("Fijo", 0.85), ("Intermedio", 0.75), ("Arriesgado", 0.65))
+TIER_NAMES = tuple(name for name, _ in WINNER_TIERS)
+
+
+@dataclass(frozen=True)
+class WinnerPick:
+    home: bool                        # el favorito es el local
+    p: float                          # lo menos entre la casa y el modelo
+    p_market: float
+    p_model: float
+    tier: str
+
+    @property
+    def fair_odds(self) -> float:
+        return 1 / self.p
+
+
+def winner_pick(p_market_home: float | None, p_model_home: float) -> WinnerPick | None:
+    """Pick de ganador si la casa y el modelo ven al mismo favorito con 65% o más (None si no)."""
+    if p_market_home is None or not np.isfinite(p_market_home) or not np.isfinite(p_model_home):
+        return None
+    if (p_market_home >= 0.5) != (p_model_home >= 0.5):
+        return None
+    home = p_market_home >= 0.5
+    pm, pp = (p_market_home, p_model_home) if home else (1 - p_market_home, 1 - p_model_home)
+    p = min(pm, pp)
+    tier = next((name for name, low in WINNER_TIERS if p >= low), None)
+    if tier is None:
+        return None
+    return WinnerPick(home=home, p=float(p), p_market=float(pm), p_model=float(pp), tier=tier)
+
+
+def pick_history(wf: pd.DataFrame) -> pd.DataFrame:
+    """Picks que habrían salido en los partidos jugados de `walk_forward` con cuotas: una fila por pick con
+    `kind` ("Total" o el nivel del ganador), `text`, `status` (solo totales), `p` (solo ganador), `odds` (cuota de
+    cierre del ganador) y `result` (+1 ganó, −1 perdió, 0 push). Los totales se cuentan a la línea de apertura y
+    el estado sale de la línea de cierre."""
+    rows = []
+    w = wf[wf["completed"]]
+    for g in w.itertuples():
+        points = g.home_score + g.away_score
+        pk = total_pick(g.pred_total, getattr(g, "total_open", np.nan), getattr(g, "total", np.nan))
+        base = {"id": g.id, "date": g.date, "day": g.day, "season": g.season, "home_abbr": g.home_abbr,
+                "away_abbr": g.away_abbr, "home_score": g.home_score, "away_score": g.away_score}
+        if pk is not None:
+            rows.append(base | {"kind": "Total", "text": pk.text(), "status": pk.status, "edge": pk.edge,
+                                "p": np.nan, "odds": np.nan, "result": pk.result(points)})
+        wp = winner_pick(market_p_home(getattr(g, "ml_home", None), getattr(g, "ml_away", None)), g.p_home)
+        if wp is not None:
+            home_won = g.home_score > g.away_score
+            odds = g.ml_home if wp.home else g.ml_away
+            rows.append(base | {"kind": wp.tier, "text": f"Gana {g.home_abbr if wp.home else g.away_abbr}",
+                                "status": "", "edge": np.nan, "p": wp.p, "odds": float(odds),
+                                "result": 1 if home_won == wp.home else -1})
+    cols = ["id", "date", "day", "season", "home_abbr", "away_abbr", "home_score", "away_score", "kind", "text",
+            "status", "edge", "p", "odds", "result"]
+    return pd.DataFrame(rows, columns=cols)
+
+
+def pick_summary(hist: pd.DataFrame) -> pd.DataFrame:
+    """Récord por temporada y tipo de pick (totales separados por estado de la línea): `hits`, `n` (sin push),
+    `rate`, `mean_p` (ganador) y `roi` (ganador a cuota de cierre; totales a −110)."""
+    if hist.empty:
+        return pd.DataFrame(columns=["season", "kind", "status", "hits", "n", "rate", "mean_p", "roi"])
+    h = hist[hist["result"] != 0].copy()
+    h["won"] = h["result"] > 0
+    odds = np.where(h["kind"] == "Total", 1 + 100 / 110, h["odds"])
+    h["profit"] = np.where(h["won"], odds - 1, -1.0)
+    out = (h.groupby(["season", "kind", "status"], sort=False)
+           .agg(hits=("won", "sum"), n=("won", "size"), mean_p=("p", "mean"), profit=("profit", "sum"))
+           .reset_index())
+    out["rate"] = out["hits"] / out["n"]
+    out["roi"] = out["profit"] / out["n"]
+    order = {k: i for i, k in enumerate(("Total", *TIER_NAMES))}
+    status_order = {"a favor": 0, "quieta": 1, "en contra": 2, "": 3}
+    out = out.sort_values(["season", "kind", "status"], key=lambda s: s.map(order) if s.name == "kind" else
+                          (s.map(status_order) if s.name == "status" else s))
+    return out[["season", "kind", "status", "hits", "n", "rate", "mean_p", "roi"]].reset_index(drop=True)
+
+
 def evaluate(wf: pd.DataFrame) -> dict:
     """Modelo contra el cierre de la casa en partidos ya jugados con cuotas (salida de `walk_forward`
     con las columnas de cuotas): errores típicos, log loss del ganador y el récord de los totales con la
