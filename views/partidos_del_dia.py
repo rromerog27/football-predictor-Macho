@@ -84,20 +84,32 @@ PAGE_CSS = """
 /* --pd-ref: gris de contexto (el mercado en la calibración), separado del azul del modelo (validador: ΔE normal
    16.4 en claro y 17.1 en oscuro, contraste ≥ 3:1); además lleva marcadores huecos y etiqueta propia. */
 
-/* -- Cabecera compacta -- */
-.pd-head { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: 4px 16px;
-  margin-bottom: 10px; }
-.pd-title { font-size: clamp(1.45rem, 2.4vw, 1.85rem); font-weight: 800; letter-spacing: -.02em; line-height: 1.1;
-  color: var(--fc-text); }
-.pd-sub { color: var(--fc-muted); font-size: .88rem; }
-.pd-label { font-size: .68rem; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--fc-faint); }
+/* -- Cabecera: el nombre de la página es discreto; lo grande es la fecha (banda .pd-day) -- */
+.pd-head { display: flex; flex-direction: column; gap: 2px; margin-bottom: 12px; }
+.pd-title { font-size: 1.5rem; font-weight: 800; letter-spacing: -.01em; line-height: 1.15; color: var(--fc-text); }
+.pd-sub { color: var(--fc-muted); font-size: .9rem; line-height: 1.45; max-width: 62ch; }
+/* Etiquetas en minúscula normal, pequeñas y quietas: las cifras son lo que se lee primero. */
+.pd-label { font-size: .75rem; font-weight: 600; color: var(--fc-faint); }
 .pd-note { font-size: .8rem; color: var(--fc-muted); line-height: 1.5; margin-bottom: 1rem; }
 .pd-empty { border: 1px dashed var(--fc-border-strong); border-radius: var(--fc-radius); padding: 18px 20px;
   color: var(--fc-muted); font-size: .9rem; line-height: 1.5; background: var(--fc-surface); margin-bottom: 1rem; }
 .pd-summary { font-size: .84rem; color: var(--fc-muted); margin: 2px 0 14px; }
 .pd-summary b { color: var(--fc-text); font-weight: 700; }
 .pd-section { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin: 18px 0 8px; }
-.pd-section h3 { font-size: 1rem; font-weight: 800; color: var(--fc-text); margin: 0; padding: 0; letter-spacing: -.01em; }
+.pd-section h3 { font-size: 1.125rem; font-weight: 700; color: var(--fc-text); margin: 0; padding: 0; letter-spacing: -.005em; }
+
+/* -- Banda de la fecha: césped cortado en franjas, el día en letra angosta y gruesa como en un marcador.
+   Es el único elemento llamativo de la página; el resto queda plano y quieto. -- */
+.pd-day { border-radius: var(--fc-radius); padding: 16px 20px 14px; margin: 6px 0 20px; color: #fff;
+  background: repeating-linear-gradient(90deg, var(--fc-pitch-a) 0 48px, var(--fc-pitch-b) 48px 96px); }
+.pd-day-date { font-size: clamp(2.1rem, 4.4vw, 3rem); font-weight: 800; font-stretch: 68%; line-height: 1;
+  letter-spacing: -.005em; }
+.pd-day-meta { font-size: .9rem; line-height: 1.45; margin-top: 8px; color: rgba(255, 255, 255, .88); max-width: 70ch; }
+
+/* -- Secciones de la página: la elegida va llena de verde, para distinguirla de los filtros de abajo -- */
+.st-key-pd_view button[aria-checked="true"] { background: var(--fc-brand) !important; border-color: var(--fc-brand) !important;
+  color: var(--fc-on-brand) !important; }
+.st-key-pd_view button[aria-checked="true"] p { color: var(--fc-on-brand) !important; font-weight: 700; }
 
 /* -- Controles: fecha (‹ ›), buscador y ligas en una fila que se reparte en el móvil -- */
 .st-key-pd_controls { gap: 8px; }
@@ -146,15 +158,18 @@ span.pd-crest { background: var(--fc-surface-2); border: 1px solid var(--fc-bord
 /* -- Destacados -- */
 .pd-hl { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-bottom: 6px; }
 .pd-hl-card { display: block; text-decoration: none !important; background: var(--fc-surface); border: 1px solid var(--fc-border);
-  border-radius: var(--fc-radius); box-shadow: var(--fc-shadow); padding: 12px 14px; color: var(--fc-text) !important;
-  transition: box-shadow var(--fc-ease), transform var(--fc-ease); min-width: 0; }
-.pd-hl-card:hover { box-shadow: var(--fc-shadow-hover); transform: translateY(-1px); }
-.pd-hl-top { font-size: .72rem; color: var(--fc-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  border-radius: var(--fc-radius); padding: 12px 14px; color: var(--fc-text) !important;
+  transition: border-color var(--fc-ease); min-width: 0; }
+.pd-hl-card:hover { border-color: var(--fc-border-strong); }
+.pd-hl-card:focus-visible { outline: 2px solid var(--fc-brand); outline-offset: 2px; }
+.pd-hl-top { font-size: .78rem; color: var(--fc-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pd-hl-top b { color: var(--fc-text); font-weight: 700; font-variant-numeric: tabular-nums; margin-right: 6px; }
 .pd-hl-teams { display: flex; flex-direction: column; gap: 4px; margin: 8px 0 10px; }
 .pd-hl-team { display: flex; align-items: center; gap: 8px; font-size: .88rem; font-weight: 700; min-width: 0; }
-.pd-hl-team span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pd-hl-team span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-stretch: 92%; }
 .pd-hl-main { display: flex; align-items: baseline; gap: 8px; margin-bottom: 8px; min-width: 0; }
-.pd-hl-main b { font-size: 1.45rem; font-weight: 800; letter-spacing: -.02em; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.pd-hl-main b { font-size: 2.1rem; font-weight: 800; font-stretch: 72%; line-height: 1; font-variant-numeric: tabular-nums;
+  white-space: nowrap; }
 .pd-hl-main span { font-size: .78rem; color: var(--fc-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .pd-hl-foot { font-size: .72rem; color: var(--fc-muted); margin-top: 6px; font-variant-numeric: tabular-nums; }
 
@@ -163,8 +178,8 @@ span.pd-crest { background: var(--fc-surface-2); border: 1px solid var(--fc-bord
 .pd-kpi { background: var(--fc-surface); border: 1px solid var(--fc-border); border-radius: var(--fc-radius);
   box-shadow: var(--fc-shadow); padding: 12px 14px; min-width: 0; }
 .pd-kpi-label { font-size: .76rem; color: var(--fc-muted); font-weight: 600; }
-.pd-kpi-value { font-size: 1.7rem; font-weight: 800; letter-spacing: -.02em; color: var(--fc-text); line-height: 1.15;
-  margin-top: 4px; }
+.pd-kpi-value { font-size: 2.1rem; font-weight: 800; font-stretch: 72%; color: var(--fc-text); line-height: 1.05;
+  margin-top: 4px; font-variant-numeric: tabular-nums; }
 .pd-kpi-sub { font-size: .74rem; color: var(--fc-muted); margin-top: 4px; line-height: 1.45; }
 
 /* -- Calibración: el modelo (azul) contra el mercado (gris) y la diagonal perfecta -- */
@@ -175,8 +190,8 @@ span.pd-crest { background: var(--fc-surface-2); border: 1px solid var(--fc-bord
 .pd-key { width: 18px; height: 2px; border-radius: 1px; display: inline-block; }
 .pd-cal-svg { width: 100%; height: auto; display: block; }
 .pd-mini { width: 100%; border-collapse: collapse; font-size: .8rem; font-variant-numeric: tabular-nums; }
-.pd-mini th { text-align: right; font-size: .66rem; font-weight: 700; letter-spacing: .06em; text-transform: uppercase;
-  color: var(--fc-faint); padding: 0 0 6px; border-bottom: 1px solid var(--fc-border); }
+.pd-mini th { text-align: right; font-size: .75rem; font-weight: 600; color: var(--fc-faint); padding: 0 0 6px;
+  border-bottom: 1px solid var(--fc-border); }
 .pd-mini th:first-child, .pd-mini td:first-child { text-align: left; }
 .pd-mini td { text-align: right; padding: 6px 0; border-bottom: 1px solid var(--fc-border); color: var(--fc-text); }
 .pd-mini td small { color: var(--fc-muted); font-size: .72rem; }
@@ -187,27 +202,25 @@ span.pd-crest { background: var(--fc-surface-2); border: 1px solid var(--fc-bord
 .pd-pick-card { background: var(--fc-surface); border: 1px solid var(--fc-border); border-radius: var(--fc-radius);
   box-shadow: var(--fc-shadow); padding: 12px 14px; min-width: 0; }
 .pd-pick-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
-.pd-pick-what { font-size: 1.05rem; font-weight: 800; letter-spacing: -.01em; color: var(--fc-text); margin: 2px 0 10px;
-  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pd-pick-what { font-size: 1.35rem; font-weight: 800; font-stretch: 82%; line-height: 1.15; color: var(--fc-text);
+  margin: 4px 0 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .pd-pick-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; border-top: 1px solid var(--fc-border);
   padding-top: 10px; }
-.pd-pick-grid span { display: block; font-size: .66rem; font-weight: 700; letter-spacing: .05em; text-transform: uppercase;
-  color: var(--fc-faint); }
-.pd-pick-grid b { font-size: .98rem; font-weight: 800; color: var(--fc-text); font-variant-numeric: tabular-nums; }
+.pd-pick-grid span { display: block; font-size: .75rem; font-weight: 600; color: var(--fc-faint); }
+.pd-pick-grid b { font-size: 1.2rem; font-weight: 800; font-stretch: 85%; color: var(--fc-text); font-variant-numeric: tabular-nums; }
 
 /* -- Mercados: goles, córners y tarjetas con probabilidad y cuota justa -- */
 .pd-mk-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-bottom: 6px; }
 .pd-mk-card { background: var(--fc-surface); border: 1px solid var(--fc-border); border-radius: var(--fc-radius);
   box-shadow: var(--fc-shadow); padding: 12px 14px; min-width: 0; }
-.pd-mk-title { font-size: .95rem; font-weight: 800; color: var(--fc-text); letter-spacing: -.01em; }
+.pd-mk-title { font-size: 1rem; font-weight: 700; color: var(--fc-text); }
 .pd-mk-sub { font-size: .74rem; color: var(--fc-muted); margin: 2px 0 4px; line-height: 1.4; }
-.pd-mk-label { font-size: .64rem; font-weight: 700; letter-spacing: .06em; text-transform: uppercase;
-  color: var(--fc-faint); margin: 12px 0 2px; }
+.pd-mk-label { font-size: .8rem; font-weight: 700; color: var(--fc-muted); margin: 12px 0 2px; }
 .pd-mk { width: 100%; border-collapse: collapse; font-size: .8rem; font-variant-numeric: tabular-nums; table-layout: fixed;
   border: none; margin: 0; }
 .pd-mk th, .pd-mk td, .pd-mini th, .pd-mini td { border-left: none; border-right: none; }
 .pd-mk th { border-top: none; border-bottom: none; }
-.pd-mk th { font-size: .64rem; font-weight: 700; color: var(--fc-faint); text-align: right; padding: 2px 0 4px;
+.pd-mk th { font-size: .72rem; font-weight: 600; color: var(--fc-faint); text-align: right; padding: 2px 0 4px;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .pd-mk th:first-child, .pd-mk td:first-child { text-align: left; }
 .pd-mk td { text-align: right; padding: 5px 0; border-top: 1px solid var(--fc-border); color: var(--fc-text);
@@ -250,9 +263,8 @@ span.pd-crest { background: var(--fc-surface-2); border: 1px solid var(--fc-bord
 .pd-parlay-foot { margin-top: auto; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px;
   border-top: 1px solid var(--fc-border); padding: 10px 14px 12px; background: var(--fc-surface-2);
   border-radius: 0 0 var(--fc-radius) var(--fc-radius); }
-.pd-parlay-foot span { display: block; font-size: .64rem; font-weight: 700; letter-spacing: .05em; text-transform: uppercase;
-  color: var(--fc-faint); }
-.pd-parlay-foot b { font-size: .98rem; font-weight: 800; color: var(--fc-text); font-variant-numeric: tabular-nums; }
+.pd-parlay-foot span { display: block; font-size: .75rem; font-weight: 600; color: var(--fc-faint); }
+.pd-parlay-foot b { font-size: 1.2rem; font-weight: 800; font-stretch: 85%; color: var(--fc-text); font-variant-numeric: tabular-nums; }
 
 /* -- Analizar: escudos grandes, cara a cara, últimos partidos e historial entre ellos -- */
 .pd-crest.lg { width: 32px; height: 32px; }
@@ -278,7 +290,7 @@ span.pd-crest { background: var(--fc-surface-2); border: 1px solid var(--fc-bord
 .pd-rec-row { display: grid; grid-template-columns: 68px 22px minmax(0, 1fr) 62px 72px; gap: 8px; align-items: center;
   padding: 7px 14px; border-bottom: 1px solid var(--fc-border); font-size: .82rem; color: var(--fc-text); }
 .pd-rec-row:last-child { border-bottom: none; }
-.pd-rec-row.head { font-size: .64rem; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--fc-faint);
+.pd-rec-row.head { font-size: .72rem; font-weight: 600; color: var(--fc-faint);
   padding-top: 6px; padding-bottom: 6px; background: var(--fc-surface-2); white-space: nowrap; }
 .pd-rec-venue { font-size: .7rem; font-weight: 700; color: var(--fc-muted); text-align: center; }
 .pd-rec-opp { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -302,25 +314,26 @@ span.pd-crest { background: var(--fc-surface-2); border: 1px solid var(--fc-bord
   box-shadow: var(--fc-shadow); overflow: hidden; }
 .pd-cols, .pd-row > summary { display: grid; align-items: center; gap: 14px;
   grid-template-columns: 86px minmax(0, 1.5fr) minmax(170px, 1fr) 52px minmax(120px, .8fr) 18px; padding: 10px 16px; }
-.pd-cols { font-size: .68rem; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--fc-faint);
+.pd-cols { font-size: .75rem; font-weight: 600; color: var(--fc-faint);
   border-bottom: 1px solid var(--fc-border); padding-top: 9px; padding-bottom: 9px; background: var(--fc-surface-2); }
 .pd-cols .pd-c-probs { display: grid; grid-template-columns: repeat(3, 1fr); text-align: center; }
-.pd-group { padding: 8px 16px; font-size: .74rem; font-weight: 800; letter-spacing: .04em; text-transform: uppercase;
-  color: var(--fc-muted); background: var(--fc-surface-2); border-bottom: 1px solid var(--fc-border); }
+.pd-group { padding: 8px 16px; font-size: .85rem; font-weight: 700; color: var(--fc-text); background: var(--fc-surface-2);
+  border-bottom: 1px solid var(--fc-border); }
 .pd-row { border-bottom: 1px solid var(--fc-border); }
 .pd-row:last-child { border-bottom: 0; }
 .pd-row > summary { cursor: pointer; list-style: none; transition: background-color var(--fc-ease); }
 .pd-row > summary::-webkit-details-marker { display: none; }
-.pd-row > summary:hover { background: color-mix(in srgb, var(--fc-blue) 4%, transparent); }
-.pd-row[open] > summary { background: color-mix(in srgb, var(--fc-blue) 6%, transparent); }
-.pd-row:target > summary { box-shadow: inset 3px 0 0 var(--fc-blue); }
+.pd-row > summary:hover { background: color-mix(in srgb, var(--fc-brand) 4%, transparent); }
+.pd-row > summary:focus-visible { outline: 2px solid var(--fc-brand); outline-offset: -2px; }
+.pd-row[open] > summary { background: color-mix(in srgb, var(--fc-brand) 7%, transparent); }
+.pd-row:target > summary { box-shadow: inset 3px 0 0 var(--fc-brand); }
 .pd-r-time { font-variant-numeric: tabular-nums; line-height: 1.25; min-width: 0; }
 .pd-r-time b { display: block; font-size: .9rem; color: var(--fc-text); font-weight: 700; }
 .pd-r-time span { display: block; font-size: .66rem; color: var(--fc-faint); white-space: nowrap; overflow: hidden;
   text-overflow: ellipsis; }
 .pd-r-teams { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
 .pd-r-team { display: flex; align-items: center; gap: 8px; min-width: 0; font-size: .9rem; color: var(--fc-text); }
-.pd-r-team span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pd-r-team span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-stretch: 92%; }
 .pd-r-team em { font-style: normal; font-weight: 800; margin-left: auto; font-variant-numeric: tabular-nums; }
 .pd-r-team.win span { font-weight: 700; }
 .pd-r-probs { min-width: 0; }
@@ -351,8 +364,9 @@ span.pd-crest { background: var(--fc-surface-2); border: 1px solid var(--fc-bord
 .pd-team.away { text-align: right; }
 .pd-team-name { font-size: 1rem; font-weight: 700; color: var(--fc-text); line-height: 1.2; overflow-wrap: anywhere; }
 .pd-team-xg { font-size: .74rem; color: var(--fc-muted); margin-top: 2px; font-variant-numeric: tabular-nums; }
-.pd-score { font-size: 1.25rem; font-weight: 800; color: var(--fc-text); font-variant-numeric: tabular-nums; white-space: nowrap; }
-.pd-vs { font-size: .72rem; font-weight: 700; color: var(--fc-faint); text-transform: uppercase; letter-spacing: .08em; }
+.pd-score { font-size: 1.75rem; font-weight: 800; font-stretch: 72%; color: var(--fc-text); font-variant-numeric: tabular-nums;
+  white-space: nowrap; }
+.pd-vs { font-size: .8rem; font-weight: 600; color: var(--fc-faint); }
 .pd-markets { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin: 12px 0; }
 .pd-market { background: var(--fc-surface-2); border-radius: var(--fc-radius-sm); padding: 7px 9px; min-width: 0; }
 .pd-market span { display: block; font-size: .72rem; font-weight: 600; color: var(--fc-muted); white-space: nowrap; }
@@ -368,8 +382,8 @@ span.pd-crest { background: var(--fc-surface-2); border: 1px solid var(--fc-bord
 /* -- Análisis (dentro de la fila o junto a la tarjeta) -- */
 .pd-detail { font-size: .82rem; color: var(--fc-muted); line-height: 1.5; }
 .pd-detail table { width: 100%; border-collapse: collapse; margin: 8px 0 10px; font-variant-numeric: tabular-nums; }
-.pd-detail th { text-align: left; font-weight: 600; color: var(--fc-faint); font-size: .7rem; text-transform: uppercase;
-  letter-spacing: .05em; padding: 4px 4px 4px 0; border-bottom: 1px solid var(--fc-border); }
+.pd-detail th { text-align: left; font-weight: 600; color: var(--fc-faint); font-size: .75rem;
+  padding: 4px 4px 4px 0; border-bottom: 1px solid var(--fc-border); }
 .pd-detail td { padding: 5px 4px 5px 0; border-bottom: 1px solid var(--fc-border); color: var(--fc-text); }
 .pd-detail th:not(:first-child), .pd-detail td:not(:first-child) { text-align: right; }
 .pd-ts { padding: 6px 0 8px; border-bottom: 1px solid var(--fc-border); margin-bottom: 8px; }
@@ -383,18 +397,19 @@ span.pd-crest { background: var(--fc-surface-2); border: 1px solid var(--fc-bord
 .pd-form .G { background: var(--fc-green-soft); color: var(--fc-green-ink); }
 .pd-form .E { background: var(--fc-surface-2); color: var(--fc-muted); }
 .pd-form .P { background: var(--fc-red-soft); color: var(--fc-red-ink); }
-.pd-detail a { color: var(--fc-blue); font-weight: 600; text-decoration: none; }
+.pd-detail a { color: var(--fc-brand); font-weight: 600; text-decoration: none; }
+.pd-detail a:hover { text-decoration: underline; }
 /* -- Acceso directo al comparador desde un partido -- */
-.pd-act { display: inline-flex; align-items: center; gap: 6px; margin-top: 12px; padding: 7px 14px; border-radius: 999px;
-  font-size: .8rem; font-weight: 700; color: var(--fc-blue-ink) !important; background: var(--fc-blue-soft);
-  border: 1px solid color-mix(in srgb, var(--fc-blue) 25%, transparent); text-decoration: none !important;
-  transition: background-color .15s ease, border-color .15s ease; }
-.pd-act:hover { background: color-mix(in srgb, var(--fc-blue) 16%, var(--fc-surface));
-  border-color: color-mix(in srgb, var(--fc-blue) 45%, transparent); }
-.pd-act:focus-visible { outline: 2px solid var(--fc-blue); outline-offset: 2px; }
+.pd-act { display: inline-flex; align-items: center; margin-top: 12px; padding: 8px 14px; border-radius: var(--fc-radius-sm);
+  font-size: .85rem; font-weight: 700; color: var(--fc-brand-ink) !important; background: transparent;
+  border: 1px solid var(--fc-brand); text-decoration: none !important; transition: background-color var(--fc-ease); }
+.pd-act:hover { background: var(--fc-brand-soft); }
+.pd-act:focus-visible { outline: 2px solid var(--fc-brand); outline-offset: 2px; }
 
 /* -- Móvil: cada fila en dos líneas (hora · equipos · pronóstico / barra · over) y destacados deslizables -- */
 @media (max-width: 760px) {
+  .pd-day { padding: 14px 16px 12px; margin-bottom: 16px; }
+  .pd-day-meta { font-size: .85rem; }
   .pd-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
   .pd-kpi-value { font-size: 1.45rem; }
   .pd-hist-row { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "date res" "match match" "pick pick";
@@ -873,7 +888,7 @@ def _compare_link(item: DayItem, tz: str) -> str:
     """Enlace a la pestaña Comparar con este partido elegido (la página lo lee de la URL: ver COMPARE_PARAM)."""
     day = _local(item.row["datetime"], tz).date().isoformat()
     href = f"?fecha={day}&vista=comparar&{COMPARE_PARAM}={html.escape(item.key, quote=True)}"
-    return f"<a class='pd-act' href='{href}' target='_self'>Comparar con tu casa →</a>"
+    return f"<a class='pd-act' href='{href}' target='_self'>Comparar con tu casa</a>"
 
 
 def _row_html(item: DayItem, tz: str, now: pd.Timestamp, show_league: bool) -> str:
@@ -972,7 +987,7 @@ def _highlights_html(entries: list[tuple[DayItem, str, str, str]], tz: str) -> s
         foot_html = f"<div class='pd-hl-foot'>{_esc(foot)}</div>" if foot else ""
         cards.append(
             f"<a class='pd-hl-card' href='#m-{it.key}' title='Ver el partido en la tabla'>"
-            f"<div class='pd-hl-top'>{when:%H:%M} · {_esc(comps.BY_CODE[it.code].name)}</div>"
+            f"<div class='pd-hl-top'><b>{when:%H:%M}</b>{_esc(comps.BY_CODE[it.code].name)}</div>"
             f"<div class='pd-hl-teams'>{teams}</div>"
             f"<div class='pd-hl-main'><b>{_esc(main)}</b><span>{_esc(text)}</span></div>"
             f"{_bar(it.pred.p_final)}{foot_html}</a>")
@@ -1069,7 +1084,7 @@ def _day_context(tz: str) -> DayContext | None:
                   help="Día siguiente")
         query = st.text_input("Buscar equipo", key="pd_query", placeholder="Buscar equipo", icon=":material/search:",
                               label_visibility="collapsed", width=230)
-        with st.popover(f"Ligas y copas · {chosen}", icon=":material/tune:", key="pd_leagues"):
+        with st.popover(f"Ligas y copas ({chosen})", icon=":material/tune:", key="pd_leagues"):
             for region in comps.REGIONS:
                 st.pills(region, [c.code for c in comps.COMPETITIONS if c.region == region],
                          format_func=lambda c: comps.BY_CODE[c].name, selection_mode="multi",
@@ -1134,12 +1149,15 @@ def _day_context(tz: str) -> DayContext | None:
     return DayContext(day, items, models, query, mm.utc_now())
 
 
-def _day_summary(ctx: DayContext, tz: str, extra: str = "") -> None:
+def _day_summary(ctx: DayContext, tz: str, *extra: str) -> None:
+    """Banda de la fecha: el día en grande y, debajo, cuántos partidos hay; cada `extra` es una frase más."""
     items = ctx.items
     n_leagues = len({it.code for it in items})
-    st.markdown(f"<div class='pd-summary'><b>{_long_date(ctx.day)}</b> · {len(items)} partido"
-                f"{'' if len(items) == 1 else 's'} en {n_leagues} {'liga' if n_leagues == 1 else 'ligas y copas'} · "
-                f"hora de {_esc(tz.split('/')[-1].replace('_', ' '))}{extra}</div>", unsafe_allow_html=True)
+    meta = (f"{len(items)} partido{'' if len(items) == 1 else 's'} en {n_leagues} "
+            f"{'liga' if n_leagues == 1 else 'ligas y copas'}, hora de {tz.split('/')[-1].replace('_', ' ')}")
+    meta = ". ".join(phrase[:1].upper() + phrase[1:] for phrase in (meta, *extra) if phrase) + "."
+    st.markdown(f"<div class='pd-day'><div class='pd-day-date'>{_long_date(ctx.day)}</div>"
+                f"<div class='pd-day-meta'>{_esc(meta)}</div></div>", unsafe_allow_html=True)
 
 
 def section_today(tz: str) -> None:
@@ -1242,7 +1260,7 @@ def _picks_html(picks: list[tuple[DayItem, perf.Pick]], tz: str, now: pd.Timesta
                         for name, tid in ((it.row["home"], it.home_id), (it.row["away"], it.away_id)))
         cards.append(
             "<div class='pd-pick-card'>"
-            f"<div class='pd-pick-head'><span class='pd-hl-top'>{_esc(when)} · {_esc(comps.BY_CODE[it.code].name)}</span>"
+            f"<div class='pd-pick-head'><span class='pd-hl-top'><b>{_esc(when)}</b>{_esc(comps.BY_CODE[it.code].name)}</span>"
             f"{_result_chip(it, pk.outcome)}</div>"
             f"<div class='pd-hl-teams'>{teams}</div>"
             f"<div class='pd-pick-what'>{_esc(_pick_what(pk.outcome, it.row['home'], it.row['away']))}</div>"
@@ -1341,7 +1359,7 @@ def _picks_result(ctx: DayContext, tz: str) -> None:
         k = perf.find_avoid(pred.own, pm)
         if k is not None:
             avoid.append((it, k))
-    _day_summary(ctx, tz, f" · {no_odds} sin cuotas" if no_odds else "")
+    _day_summary(ctx, tz, f"{no_odds} partido{'s' if no_odds != 1 else ''} sin cuotas" if no_odds else "")
 
     _section_title(f"Picks ({len(picks)})", "Ordenados por valor según el modelo")
     if picks:
@@ -1478,8 +1496,8 @@ def _market_pick_cards(picks: list[mp.MarketPick], items: dict[str, DayItem], hi
                       f"{rate[1]} (el modelo decía {rate[2]:.0%})" if rate else "Sin historial")
         cards.append(
             "<div class='pd-pick-card'>"
-            f"<div class='pd-pick-head'><span class='pd-hl-top'>{_local(pk.kickoff, tz):%H:%M} · "
-            f"{_esc(comps.BY_CODE[pk.competition].name)} · {_esc(pk.sel.family)}</span>{_hit_chip(pk.hit)}</div>"
+            f"<div class='pd-pick-head'><span class='pd-hl-top'><b>{_local(pk.kickoff, tz):%H:%M}</b>"
+            f"{_esc(comps.BY_CODE[pk.competition].name)}, {_esc(pk.sel.family.lower())}</span>{_hit_chip(pk.hit)}</div>"
             f"<div class='pd-hl-teams'>{teams}</div>"
             f"<div class='pd-pick-what' title='{_esc(pk.sel.text)}'>{_esc(pk.sel.text)}</div>"
             "<div class='pd-pick-grid'>"
@@ -1517,9 +1535,9 @@ def _picks_markets(ctx: DayContext, tz: str) -> None:
     history = _histories(codes)
     hist = mp.summary(history)
     counts = {t: sum(p.tier == t for p in picks) for t in mp.TIER_NAMES}
-    _day_summary(ctx, tz, f" · {sum(counts.values())} picks" + (
-        f" · {skipped} partido{'s' if skipped != 1 else ''} sin picks de córners ni tarjetas porque el modelo se "
-        "separa de la casa" if skipped else ""))
+    _day_summary(ctx, tz, f"{sum(counts.values())} picks",
+                 f"{skipped} partido{'s' if skipped != 1 else ''} sin picks de córners ni tarjetas porque el modelo se "
+                 "separa de la casa" if skipped else "")
     items = {it.key: it for it in ctx.items}
     notes = {"Fijo": "90% o más", "Intermedio": "80–90%", "Arriesgado": "65–80%"}
     for tier in mp.TIER_NAMES:
@@ -1571,9 +1589,9 @@ def _picks_parlays(ctx: DayContext, tz: str) -> None:
     codes = sorted(ctx.models, key=ORDERED_CODES.index)
     sim = mp.simulate_parlays(_histories(codes))
     parlays = mp.build_parlays(picks)
-    _day_summary(ctx, tz, f" · {len(picks)} picks para armar" + (
-        f" · {skipped} partido{'s' if skipped != 1 else ''} sin córners ni tarjetas por separarse de la casa"
-        if skipped else ""))
+    _day_summary(ctx, tz, f"{len(picks)} picks para armar",
+                 f"{skipped} partido{'s' if skipped != 1 else ''} sin córners ni tarjetas por separarse de la casa"
+                 if skipped else "")
     if not parlays:
         st.markdown("<div class='pd-empty'>No hay picks suficientes para armar parlays en este día (cada parlay necesita "
                     "al menos 2 partidos distintos del mismo nivel).</div>", unsafe_allow_html=True)
@@ -2339,8 +2357,8 @@ default_tz = browser_tz if browser_tz else "UTC"
 
 st.markdown(
     "<div class='pd-head'><div class='pd-title'>Partidos del día</div>"
-    f"<div class='pd-sub'>{len(comps.COMPETITIONS)} ligas y copas · pronósticos desde las cuotas sin margen y un "
-    "comparador para tu casa de apuestas</div></div>",
+    f"<div class='pd-sub'>Pronósticos para {len(comps.COMPETITIONS)} ligas y copas a partir de las cuotas sin margen, "
+    "y un comparador para tu casa de apuestas.</div></div>",
     unsafe_allow_html=True)
 
 with st.sidebar:

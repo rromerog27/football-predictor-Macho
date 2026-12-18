@@ -324,11 +324,16 @@ Cada ejecución deja una línea en `data/fc27_snapshot.log` (no se versiona).
 - *Índice de fodder* (Fodder & SBC): precio de referencia de los ratings 84,
   85 y 86 en tus instantáneas, normalizado a 100.
 
-**Diseño.** Los colores, sombras y radios están en un solo sitio:
-`TOKENS` en `src/ui_theme.py`, publicados como variables CSS `--fc-*` (verde
-= comprar/sube, amarillo = vigilar, rojo = riesgo/baja, azul = información y
-Market Score, gris = información secundaria). El tema de Streamlit
-(tipografía Inter, bordes, radios) está en `.streamlit/config.toml`. Las
+**Diseño.** Los colores y radios están en un solo sitio: `TOKENS` en
+`src/ui_theme.py`, publicados como variables CSS `--fc-*` (verde césped =
+color de la app: navegación, enlaces y botones; verde = comprar/sube o acertó,
+amarillo = vigilar, rojo = riesgo/baja, azul = información y Market Score,
+gris con un toque verde = información secundaria). Las tarjetas son planas:
+bordes finos, sin sombras. El tema de Streamlit (tipografía Archivo, que tiene
+ancho variable, bordes, radios) está en `.streamlit/config.toml`. En Partidos
+del día, la fecha va en una banda con las franjas del césped cortado y en
+Archivo angosta, igual que las cifras grandes (probabilidades, cuotas); las
+etiquetas van en minúscula normal. Las
 imágenes de las cartas y su nombre corto salen de la misma página de FUT.GG
 que ya se descarga; solo se muestran (no se guardan en el historial) y, si
 faltan, la carta se muestra con una insignia con su media.
