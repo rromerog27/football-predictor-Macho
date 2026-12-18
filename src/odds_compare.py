@@ -1,9 +1,9 @@
 """Comparador de cuotas: si la cuota de tu casa de apuestas paga más de lo que vale la apuesta.
 
 La probabilidad justa de cada mercado sale de las cuotas de referencia del partido (DraftKings vía ESPN) sin el
-margen de la casa, con el método de Shin: la casa carga más margen en los resultados poco probables, y repartirlo en
-proporción (el método multiplicativo) sobreestima a los tapados y subestima a los favoritos. Los demás mercados
-(doble oportunidad, goles, ambos anotan...) salen de la matriz de marcadores del pronóstico, reescalada a ese 1X2.
+margen de la casa, con el método de potencia (`match_model.devig`: el que mejor predijo en 43.232 partidos), y los
+demás mercados (doble oportunidad, goles, ambos anotan...) de la matriz de marcadores del pronóstico, que ya sale de
+esas cuotas (ver `match_model.MARKET_ANCHOR`).
 
 El modelo propio no entra cuando hay cuotas: en partidos ya jugados el mercado acierta más (ver README) y apostar
 donde el modelo ve "valor" perdió plata. Solo se usa en los partidos sin cuotas de referencia, avisándolo.
@@ -18,8 +18,6 @@ from dataclasses import dataclass
 from typing import Callable
 
 import numpy as np
-from scipy.optimize import brentq
-
 from src import match_model as mm
 
 CUSHION = 0.02  # puntos de probabilidad que se le restan a la referencia para exigir margen
@@ -28,22 +26,6 @@ KELLY_FRACTION = 0.25  # un cuarto de Kelly: la probabilidad justa también tien
 MAX_STAKE = 0.05  # tope por apuesta, como fracción del bank
 
 VALUE, FAIR, NO_VALUE = "Con valor", "Precio justo", "Sin valor"
-
-
-def shin_probs(odds) -> np.ndarray:
-    """Probabilidades sin margen de un mercado completo (cuotas decimales de todos sus resultados) por el método de
-    Shin. Un libro sin margen (suma de inversas ≤ 1) solo se normaliza."""
-    pi = 1 / np.asarray(odds, dtype=float)
-    book = float(pi.sum())
-    if book <= 1:
-        return pi / book
-
-    def probs(z: float) -> np.ndarray:
-        return (np.sqrt(z * z + 4 * (1 - z) * pi * pi / book) - z) / (2 * (1 - z))
-
-    z = brentq(lambda z: probs(z).sum() - 1, 0.0, 0.999999)
-    p = probs(z)
-    return p / p.sum()
 
 
 Mask = Callable[[np.ndarray, np.ndarray], np.ndarray]
@@ -144,12 +126,12 @@ def evaluate(price: FairPrice, odds: float) -> Evaluation:
 def reference_matrix(pred: mm.MatchPrediction, fixture) -> tuple[np.ndarray, bool]:
     """La matriz de marcadores de referencia y si sale de las cuotas de la casa (True) o del modelo propio (False).
 
-    Con cuotas, el 1X2 es el de la casa sin margen por Shin y los goles los que implican sus cuotas (la matriz del
-    pronóstico, reescalada a ese 1X2)."""
+    Con cuotas, el 1X2 es el de la casa sin margen y los goles los que implican sus cuotas: la matriz del pronóstico,
+    que con cuotas ya sale de ellas (ver `match_model.MARKET_ANCHOR`), reescalada al 1X2 de `fixture`."""
     matrix = pred.matrix if pred.matrix is not None else mm.reweight_matrix(
         mm.score_matrix(pred.lam_home, pred.lam_away, pred.trained.rho), pred.p_final)
     odds = np.array([fixture.get("odds_h"), fixture.get("odds_d"), fixture.get("odds_a")], dtype=float) \
         if fixture is not None else np.full(3, np.nan)
     if pred.anchored and np.isfinite(odds).all() and (odds > 1).all():
-        return mm.reweight_matrix(matrix, shin_probs(odds)), True
+        return mm.reweight_matrix(matrix, mm.devig(odds)), True
     return matrix, False

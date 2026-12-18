@@ -10,16 +10,6 @@ from tests.test_market_anchor import _pending_fixture
 from tests.test_modelo_prediccion import _fake_league
 
 
-def test_shin_removes_the_margin_and_favours_the_favourite():
-    odds = [1.25, 6.0, 11.0]  # ~7% de margen
-    p = oc.shin_probs(odds)
-    proportional = (1 / np.array(odds)) / (1 / np.array(odds)).sum()
-    assert p.sum() == pytest.approx(1.0)
-    assert p[0] > proportional[0] and p[2] < proportional[2]  # el margen pesa más en el tapado
-    assert oc.shin_probs([2.0, 2.0]) == pytest.approx([0.5, 0.5])
-    assert oc.shin_probs([2.1, 2.1]) == pytest.approx([0.5, 0.5])  # libro sin margen: solo normaliza
-
-
 def test_fair_prices_from_a_matrix():
     m = mm.score_matrix(1.6, 1.1, -0.05)
     prices = {(p.group, p.label): p for p in oc.fair_prices(m, "Local FC", "Visita FC")}
@@ -52,12 +42,13 @@ def trained():
     return mm.train_league(_fake_league())
 
 
-def test_reference_uses_the_odds_with_shin(trained):
+def test_reference_uses_the_odds_without_margin(trained):
     fixture = _pending_fixture(trained, odds=[1.8, 3.6, 4.5], ou=[1.9, 1.9])
     pred = mm.predict_match(trained, fixture["home"], fixture["away"], fixture=fixture)
     matrix, from_odds = oc.reference_matrix(pred, fixture)
     assert from_odds
-    np.testing.assert_allclose(mm.outcome_probs(matrix), oc.shin_probs([1.8, 3.6, 4.5]), atol=1e-6)
+    np.testing.assert_allclose(mm.outcome_probs(matrix), mm.devig([1.8, 3.6, 4.5]), atol=1e-6)
+    np.testing.assert_allclose(mm.outcome_probs(matrix), pred.p_final, atol=1e-6)  # el mismo 1X2 que el pronóstico
 
 
 def test_reference_without_odds_is_the_model(trained):

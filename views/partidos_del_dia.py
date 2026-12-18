@@ -1796,7 +1796,7 @@ def _reference_note(row: pd.Series, from_odds: bool) -> str:
     odds = [float(row[c]) for c in ("odds_h", "odds_d", "odds_a")]
     margin = sum(1 / o for o in odds) - 1
     return (f"<div class='pd-note'>Referencia: cuotas de DraftKings (vía ESPN) {odds[0]:.2f} · {odds[1]:.2f} · "
-            f"{odds[2]:.2f}, con {margin:.1%} de margen que se le quita por el método de Shin. Los demás mercados "
+            f"{odds[2]:.2f}, con {margin:.1%} de margen que se le quita por el método de potencia. Los demás mercados "
             "salen de los goles que implican esas cuotas.</div>")
 
 

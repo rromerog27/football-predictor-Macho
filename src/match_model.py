@@ -37,7 +37,7 @@ from dataclasses import dataclass, field
 
 import numpy as np
 import pandas as pd
-from scipy.optimize import least_squares, minimize_scalar
+from scipy.optimize import brentq, least_squares, minimize_scalar
 from scipy.stats import poisson
 
 # Columnas que deben traer los partidos (horas en UTC sin zona; NaN donde no aplica).
@@ -599,18 +599,34 @@ def market_lambdas(p_1x2: np.ndarray, p_over25: float | None = None, rho: float 
     return (float(np.clip(np.exp(x[0]), LAMBDA_MIN, LAMBDA_MAX)), float(np.clip(np.exp(x[1]), LAMBDA_MIN, LAMBDA_MAX)))
 
 
+def devig(odds) -> np.ndarray:
+    """Probabilidades sin el margen de la casa de un mercado completo (cuotas decimales de todos sus resultados),
+    por el método de potencia: p_i = (1/cuota_i)^k con el k que hace que sumen 1.
+
+    La casa carga más margen en los resultados poco probables; repartirlo en proporción (el método multiplicativo)
+    sobreestima a los tapados. En 43.232 partidos de 28 ligas (cuotas de football-data.co.uk, 2022-2026) el método
+    de potencia predijo mejor que el multiplicativo en el 1X2 (log loss −0.0009 ± 0.0002 con Bet365 antes del
+    partido) y en el más/menos 2.5 (−0.00016), y algo mejor que el aditivo y el de Shin (ver README)."""
+    pi = 1 / np.asarray(odds, dtype=float)
+    book = float(pi.sum())
+    if book <= 1:  # sin margen (o con sobre-redondeo): solo se normaliza
+        return pi / book
+    k = brentq(lambda k: float((pi ** k).sum()) - 1, 1.0, 50.0)
+    p = pi ** k
+    return p / p.sum()
+
+
 def market_probs(fixture: pd.Series | None) -> dict | None:
-    """Probabilidades implícitas de las cuotas del partido, sin el margen de la casa."""
+    """Probabilidades implícitas de las cuotas del partido, sin el margen de la casa (ver `devig`)."""
     if fixture is None:
         return None
     odds = np.array([fixture.get("odds_h"), fixture.get("odds_d"), fixture.get("odds_a")], dtype=float)
     if not np.isfinite(odds).all() or (odds <= 1).any():
         return None
-    inv = 1 / odds
-    market = {"p_1x2": inv / inv.sum(), "margin": float(inv.sum() - 1), "over25": None}
+    market = {"p_1x2": devig(odds), "margin": float((1 / odds).sum() - 1), "over25": None}
     ou = np.array([fixture.get("odds_over25"), fixture.get("odds_under25")], dtype=float)
     if np.isfinite(ou).all() and (ou > 1).all():
-        market["over25"] = float((1 / ou[0]) / (1 / ou).sum())
+        market["over25"] = float(devig(ou)[0])
     return market
 
 

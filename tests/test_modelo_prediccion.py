@@ -177,9 +177,25 @@ def test_market_probs_removes_margin():
     fixture = pd.Series({"odds_h": 2.0, "odds_d": 3.4, "odds_a": 3.5, "odds_over25": 1.8, "odds_under25": 2.0})
     market = mm.market_probs(fixture)
     assert market["p_1x2"].sum() == pytest.approx(1.0)
+    np.testing.assert_allclose(market["p_1x2"], mm.devig([2.0, 3.4, 3.5]))
     assert market["margin"] == pytest.approx(1 / 2 + 1 / 3.4 + 1 / 3.5 - 1)
-    assert market["over25"] == pytest.approx((1 / 1.8) / (1 / 1.8 + 1 / 2.0))
+    assert market["over25"] == pytest.approx(mm.devig([1.8, 2.0])[0])
     assert mm.market_probs(pd.Series({"odds_h": np.nan, "odds_d": 3.0, "odds_a": 3.0})) is None
+
+
+def test_devig_power_method():
+    odds = [1.25, 6.0, 11.0]  # ~7% de margen
+    p = mm.devig(odds)
+    pi = 1 / np.array(odds)
+    assert p.sum() == pytest.approx(1.0)
+    # todas son la misma potencia de su probabilidad implícita (p_i = pi_i^k)
+    ks = np.log(p) / np.log(pi)
+    assert ks == pytest.approx(np.full(3, ks[0])) and ks[0] > 1
+    # el margen pesa más en el tapado: el favorito queda por encima del reparto proporcional
+    proportional = pi / pi.sum()
+    assert p[0] > proportional[0] and p[2] < proportional[2]
+    assert mm.devig([2.0, 2.0]) == pytest.approx([0.5, 0.5])
+    assert mm.devig([2.1, 2.1]) == pytest.approx([0.5, 0.5])  # sin margen: solo normaliza
 
 
 # --------------------------------------------------------------------------

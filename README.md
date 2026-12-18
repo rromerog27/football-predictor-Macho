@@ -237,7 +237,7 @@ football_predictor/
 | `src/corners_cards.py` | Modelo de córners y tarjetas por equipo: tasas a favor y en contra relativas a la media de cada competición, acercamiento a la media de la liga y binomial negativa, con la validación (línea principal y quién tiene más). |
 | `src/market_picks.py` | Regla de picks de goles, córners y tarjetas por niveles (fijo, intermedio, arriesgado), su prueba con los partidos de validación, y los parlays del día con su simulación histórica. |
 | `src/markets.py` | Mercados de un partido (goles desde la matriz de marcadores; córners y tarjetas desde `src/corners_cards.py`) con probabilidad, cuota justa y partido medio, los destacados del día y los aciertos de cada mercado. |
-| `src/odds_compare.py` | Comparador de cuotas: probabilidad justa de 20 apuestas desde las cuotas de referencia sin margen (método de Shin), cuota justa y mínima, y el veredicto, la ganancia esperada y el monto (Kelly) de la cuota de tu casa. |
+| `src/odds_compare.py` | Comparador de cuotas: probabilidad justa de 20 apuestas desde las cuotas de referencia sin margen (método de potencia, `match_model.devig`), cuota justa y mínima, y el veredicto, la ganancia esperada y el monto (Kelly) de la cuota de tu casa. |
 | `src/backtest.py` | Cruza las predicciones de validación con las cuotas de cierre (football-data.co.uk o ESPN) y compara log loss, mezcla modelo + mercado, Over/Under y ROI simulado. |
 | `src/espn_source.py` | Descarga y caché del marcador de ESPN (resultados, tiros, córners, tarjetas, calendario, campo neutral, estadio, cuotas de DraftKings) y cálculo del xG aproximado con tiros. |
 | `src/visualizations.py` | Construye los gráficos Plotly (barras, radar, evolución de forma, mapas de calor, importancia de variables) a partir de datos ya calculados. |
@@ -466,10 +466,9 @@ internacionales, copas nacionales y Japón). Tiene cinco pestañas:
   (pierde menos del 2% esperado) o **Sin valor**, con la ganancia esperada y
   el monto sugerido (un cuarto de Kelly, con tope del 5% del bank que se
   indica arriba). La probabilidad justa sale de las cuotas de DraftKings del
-  partido sin margen por el **método de Shin** (la casa carga más margen en
-  los resultados poco probables, y repartirlo en proporción subestima a los
-  favoritos); los demás mercados, de la matriz de marcadores del pronóstico
-  reescalada a ese 1X2. El modelo propio solo entra en partidos sin cuotas, y
+  partido sin margen por el **método de potencia** (ver "Margen de la casa:
+  método de potencia"); los demás mercados, de la matriz de marcadores del
+  pronóstico reescalada a ese 1X2. El modelo propio solo entra en partidos sin cuotas, y
   la página lo avisa: en partidos ya jugados la casa acierta más (log loss
   0.992 contra 1.007 en 10.123 partidos de 34 ligas, diciembre de 2026) y
   apostar donde el modelo veía valor perdió 11.8% en 6.634 apuestas.
@@ -886,6 +885,29 @@ Salen menos picks (3.616 contra 4.505 del modelo solo) y la probabilidad
 que muestran es prudente: aciertan más de lo que dicen. La matriz de
 marcadores también es ~12 veces más rápida (Poisson con numpy en lugar de
 scipy.stats), lo que acelera el entrenamiento y el historial de los picks.
+
+**Margen de la casa: método de potencia** (diciembre de 2026). Para pasar de
+cuotas a probabilidades hay que quitar el margen de la casa. Hasta ahora se
+repartía en proporción (método multiplicativo), pero la casa carga más margen
+en los resultados poco probables, así que eso sobreestima a los tapados. Se
+probaron los cuatro métodos del skill `betting` de
+[sports-skills](https://github.com/machina-sports/sports-skills) en 43.232
+partidos de 28 ligas (cuotas de football-data.co.uk, 2022-23 a 2026-27); el
+de **potencia** (p = (1/cuota)^k, con el k que hace que sumen 1) fue el mejor
+o empatado con el mejor en todas las casas (diferencia de log loss contra el
+multiplicativo ± error estándar):
+
+| Cuotas | Aditivo | Potencia | Shin |
+|---|---|---|---|
+| 1X2 Bet365 antes del partido (27.673) | −0.00092 ± 0.00018 | **−0.00093 ± 0.00020** | −0.00077 ± 0.00013 |
+| 1X2 Bet365 al cierre (31.690) | −0.00091 ± 0.00018 | **−0.00093 ± 0.00019** | −0.00077 ± 0.00013 |
+| 1X2 Pinnacle al cierre (33.668, margen 3%) | −0.00039 ± 0.00010 | **−0.00040 ± 0.00010** | −0.00032 ± 0.00007 |
+| Más/menos 2.5 Bet365 antes del partido | −0.00014 ± 0.00006 | **−0.00016 ± 0.00010** | −0.00014 ± 0.00006 |
+
+La ganancia es chica (la casa ya acierta mucho; la diferencia entre el modelo
+y la casa es ~0.015) pero firme, y mayor cuanto más margen tiene la casa: las
+cuotas de DraftKings que usa la app tienen 5–8%. `match_model.devig` aplica
+el método al pronóstico (1X2 y más/menos 2.5 del partido) y al comparador.
 
 **Copas nacionales** (octubre de 2026). Se modelan como las internacionales,
 con las ligas de su país (ver "Datos"). El problema eran los equipos

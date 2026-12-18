@@ -27,7 +27,7 @@ from scipy.stats import poisson
 
 from src import espn_source
 from src import football_data_source as fd
-from src.match_model import PredictionError, SourceInfo, utc_now
+from src.match_model import PredictionError, SourceInfo, devig, utc_now
 
 SOLVER_RHO = -0.05  # Dixon-Coles del despeje (con −0.05 el 1X2 del mercado se reproduce mejor que con 0)
 TOTAL_PRIOR_WEIGHT = 0.1  # sin Over/Under, el total se acerca a la media de la liga (el empate solo es ruidoso)
@@ -38,6 +38,20 @@ MAX_DATE_GAP = pd.Timedelta(days=1)
 ESPN_ODDS_DAYS = 400  # ESPN guarda cuotas de partidos pasados desde finales de 2025: no se piden más antiguas
 
 _GOALS = np.arange(11)
+DEVIG_METHOD = "multiplicative"  # o "power" (match_model.devig): en evaluación para la señal (ver README)
+
+
+def devig_rows(odds: np.ndarray) -> np.ndarray:
+    """Probabilidades sin margen fila por fila (cada fila, las cuotas de un mercado completo); NaN donde falta una."""
+    odds = np.asarray(odds, dtype=float)
+    inv = 1 / odds
+    if DEVIG_METHOD == "multiplicative":
+        return inv / inv.sum(axis=1, keepdims=True)
+    out = np.full(odds.shape, np.nan)
+    ok = np.isfinite(odds).all(axis=1) & (odds > 1).all(axis=1)
+    for r in np.flatnonzero(ok):
+        out[r] = devig(odds[r])
+    return out
 _I, _J = np.indices((11, 11))
 
 
@@ -123,10 +137,8 @@ def _competition_market(rows: pd.DataFrame, code: str) -> tuple[pd.DataFrame, li
     joined = joined.drop_duplicates("row").drop_duplicates(["date", "home", "away"])
     if joined.empty:
         return pd.DataFrame(columns=["h_mkt", "a_mkt"]), sources
-    inv = 1 / joined[["odds_h", "odds_d", "odds_a"]].to_numpy(float)
-    p = inv / inv.sum(axis=1, keepdims=True)
-    inv_ou = 1 / joined[["odds_over25", "odds_under25"]].to_numpy(float)
-    p_over = inv_ou[:, 0] / inv_ou.sum(axis=1)  # NaN si no hay Over/Under
+    p = devig_rows(joined[["odds_h", "odds_d", "odds_a"]].to_numpy(float))
+    p_over = devig_rows(joined[["odds_over25", "odds_under25"]].to_numpy(float))[:, 0]  # NaN si no hay Over/Under
     prior_total = float((rows["hg"] + rows["ag"]).mean())
     lam_h, lam_a = implied_goals(p[:, 0], p[:, 2], p_over, prior_total)
     return pd.DataFrame({"h_mkt": lam_h, "a_mkt": lam_a}, index=joined["row"].to_numpy()), sources
@@ -149,10 +161,9 @@ def espn_market(rows: pd.DataFrame, code: str) -> tuple[pd.DataFrame, SourceInfo
         return pd.DataFrame(columns=columns), source
     index = [idx for idx, _ in found]
     o1x2 = np.array([[o["home"], o["draw"], o["away"]] for _, o in found], float)
-    inv = 1 / o1x2
-    p = inv / inv.sum(axis=1, keepdims=True)
+    p = devig_rows(o1x2)
     ou = np.array([[o.get("over") or np.nan, o.get("under") or np.nan, o.get("line") or np.nan] for _, o in found], float)
-    p_over = np.where(np.isfinite(ou).all(axis=1), (1 / ou[:, 0]) / (1 / ou[:, 0] + 1 / ou[:, 1]), np.nan)
+    p_over = np.where(np.isfinite(ou).all(axis=1), devig_rows(ou[:, :2])[:, 0], np.nan)  # sin línea: sin total
     prior_total = float((rows["hg"] + rows["ag"]).mean())
     lam_h, lam_a = implied_goals(p[:, 0], p[:, 2], p_over, prior_total, np.nan_to_num(ou[:, 2], nan=2.5))
     return pd.DataFrame({"h_mkt": lam_h, "a_mkt": lam_a, "odds_h": o1x2[:, 0], "odds_d": o1x2[:, 1],
