@@ -36,6 +36,7 @@ from src import match_model as mm
 from src import corners_cards as cc
 from src import market_picks as mp
 from src import markets
+from src import odds_compare as oc
 from src import performance as perf
 from src import value_history as vh
 from src.utils import get_logger
@@ -61,7 +62,7 @@ MONTHS = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agost
           "noviembre", "diciembre"]
 HIGHLIGHTS = ["Más claros", "Más parejos", "Vs mercado", "XI confirmados"]
 SORTS = ["Hora", "Liga", "Más claros"]
-VIEWS = ["Partidos", "Picks", "Mercados", "Analizar", "Rendimiento"]
+VIEWS = ["Partidos", "Picks", "Mercados", "Comparar", "Analizar", "Rendimiento"]
 PICK_VIEWS = ["Resultado", "Otros mercados", "Parlays"]
 # La regla de los picks en el backtest de 29 competiciones (8.846 partidos con cuotas de cierre, octubre de 2026):
 # (picks, proporción que ganó, ROI a cuota de cierre). Ver README.
@@ -1780,6 +1781,122 @@ def section_markets(tz: str) -> None:
     st.markdown(_checks_html(checks), unsafe_allow_html=True)
 
 
+# ---------------------------------------------------------------------------
+# Comparar: la cuota de tu casa contra el precio justo
+# ---------------------------------------------------------------------------
+
+VERDICT_PILL = {oc.VALUE: "ok", oc.FAIR: "val", oc.NO_VALUE: "miss"}
+
+
+def _reference_note(row: pd.Series, from_odds: bool) -> str:
+    if not from_odds:
+        return ("<div class='pd-note'><b>Este partido no tiene cuotas de referencia</b>: la probabilidad es la del "
+                "modelo propio, que en partidos ya jugados acierta menos que la casa. Tomá el veredicto con cuidado."
+                "</div>")
+    odds = [float(row[c]) for c in ("odds_h", "odds_d", "odds_a")]
+    margin = sum(1 / o for o in odds) - 1
+    return (f"<div class='pd-note'>Referencia: cuotas de DraftKings (vía ESPN) {odds[0]:.2f} · {odds[1]:.2f} · "
+            f"{odds[2]:.2f}, con {margin:.1%} de margen que se le quita por el método de Shin. Los demás mercados "
+            "salen de los goles que implican esas cuotas.</div>")
+
+
+def _bet_name(price: oc.FairPrice) -> str:
+    """El nombre de la apuesta sin la columna del mercado (en el celular no entran las dos)."""
+    if price.group == "Empate no válido":
+        return f"{price.label} (empate no válido)"
+    if price.group == "Total de goles":
+        return f"{price.label} goles"
+    if price.group == "Ambos anotan":
+        return f"Ambos anotan: {price.label.lower()}"
+    return price.label
+
+
+def _compare_table(prices: list[oc.FairPrice]) -> pd.DataFrame:
+    # "Tu cuota" al lado de la apuesta: en el celular las demás columnas quedan a la derecha, deslizando.
+    return pd.DataFrame({
+        "Apuesta": [_bet_name(p) for p in prices],
+        "Tu cuota": np.full(len(prices), np.nan),
+        "Justa": [round(p.fair_odds, 2) for p in prices],
+        "Mínima": [round(p.min_odds, 2) for p in prices],
+        "Prob.": [f"{p.p_win:.0%}" + (f" (+{p.p_push:.0%})" if p.p_push else "") for p in prices],
+    })
+
+
+def _stake_text(stake: float, bank: float) -> str:
+    if stake <= 0:
+        return "—"
+    return f"{stake * bank:,.0f}" if bank > 0 else f"{stake:.1%}"
+
+
+def _compare_results_html(rows: list[tuple[oc.FairPrice, oc.Evaluation]], bank: float) -> str:
+    order = {oc.VALUE: 0, oc.FAIR: 1, oc.NO_VALUE: 2}
+    cards = []
+    for price, ev in sorted(rows, key=lambda r: (order[r[1].verdict], -r[1].ev)):
+        cards.append(
+            "<div class='pd-pick-card'><div class='pd-pick-head'>"
+            f"<span class='pd-hl-top'>{_esc(price.group)}</span>"
+            f"<span class='pd-pill {VERDICT_PILL[ev.verdict]}'>{ev.verdict}</span></div>"
+            f"<div class='pd-pick-what'>{_esc(price.label)}</div><div class='pd-pick-grid'>"
+            f"<div><span>Cuota</span><b>{ev.odds:.2f}</b></div>"
+            f"<div><span>Justa</span><b>{price.fair_odds:.2f}</b></div>"
+            f"<div><span title='Ganancia esperada por cada unidad apostada'>Valor</span><b>{ev.ev:+.1%}</b></div>"
+            f"<div><span>Apostar</span><b>{_stake_text(ev.stake, bank)}</b></div></div>"
+            + (f"<div class='pd-note' style='margin:8px 0 0'>{ev.stake:.1%} de tu bank (un cuarto de Kelly)</div>"
+               if ev.stake > 0 else "") + "</div>")
+    return f"<div class='pd-picks'>{''.join(cards)}</div>"
+
+
+def section_compare(tz: str) -> None:
+    st.markdown(
+        "<div class='pd-note'>Escribí la cuota que te da tu casa de apuestas y la app te dice si paga más de lo que "
+        "vale la apuesta. La <b>cuota justa</b> sale de las cuotas de referencia sin el margen de la casa (en "
+        "partidos ya jugados aciertan más que el modelo propio). <b>Con valor</b>: tu cuota llega a la "
+        f"<b>mínima</b>, la justa con {oc.CUSHION:.0%} menos de probabilidad, por si la referencia también se equivoca. "
+        f"<b>Precio justo</b>: perdés menos del {oc.FAIR_BAND:.0%} esperado. El monto sugerido es "
+        f"{oc.KELLY_FRACTION:.0%} del criterio de Kelly, con tope del {oc.MAX_STAKE:.0%} del bank. "
+        "<b>Ninguna apuesta es segura.</b></div>", unsafe_allow_html=True)
+    ctx = _day_context(tz)
+    if ctx is None:
+        return
+    items = [it for it in ctx.items if it.pred is not None and _matches_query(it.row, ctx.query)]
+    _day_summary(ctx, tz)
+    if not items:
+        st.markdown("<div class='pd-empty'>Ningún partido con predicción para comparar.</div>", unsafe_allow_html=True)
+        return
+    keys = [it.key for it in items]
+    labels = {it.key: f"{_local(it.row['datetime'], tz):%H:%M} · {it.row['home']} – {it.row['away']} · "
+                      f"{comps.BY_CODE[it.code].name}" for it in items}
+    c1, c2 = st.columns([3, 1])
+    chosen = c1.selectbox("Partido", keys, format_func=labels.get, key=f"pd_cmp_match_{ctx.day}")
+    bank = c2.number_input("Tu bank", min_value=0.0, value=8000.0, step=500.0, format="%.0f", key="pd_cmp_bank",
+                           help="Para pasar el monto sugerido de % del bank a dinero. 0: solo el porcentaje.")
+    it = items[keys.index(chosen)]
+    matrix, from_odds = oc.reference_matrix(it.pred, it.row)
+    st.markdown(_reference_note(it.row, from_odds), unsafe_allow_html=True)
+
+    prices = oc.fair_prices(matrix, it.pred.home, it.pred.away)
+    edited = st.data_editor(
+        _compare_table(prices), key=f"pd_cmp_{ctx.day}_{it.key}", hide_index=True, width="stretch",
+        disabled=["Apuesta", "Justa", "Mínima", "Prob."],
+        column_config={
+            "Tu cuota": st.column_config.NumberColumn(min_value=1.01, max_value=1000.0, step=0.01, format="%.2f",
+                                                      help="La cuota decimal que te da tu casa"),
+            "Justa": st.column_config.NumberColumn(format="%.2f", help="Cuota sin margen de la casa"),
+            "Mínima": st.column_config.NumberColumn(format="%.2f", help="Desde esta cuota, tiene valor"),
+            "Prob.": st.column_config.TextColumn(help="De ganar la apuesta; entre paréntesis, de que te "
+                                                      "devuelvan la plata (empate no válido)"),
+        })
+    rows = [(price, oc.evaluate(price, float(odds))) for price, odds in zip(prices, edited["Tu cuota"])
+            if pd.notna(odds) and float(odds) > 1]
+    if not rows:
+        st.markdown("<div class='pd-empty'>Escribí tus cuotas en la columna <b>Tu cuota</b> (por ejemplo 1.45) y "
+                    "acá aparece el veredicto de cada una.</div>", unsafe_allow_html=True)
+        return
+    n_value = sum(ev.verdict == oc.VALUE for _, ev in rows)
+    _section_title("Veredicto", f"{n_value} de {len(rows)} con valor")
+    st.markdown(_compare_results_html(rows, bank), unsafe_allow_html=True)
+
+
 @st.cache_data(ttl=24 * 3600, show_spinner=False)
 def _espn_team_ids(code: str) -> dict[str, str]:
     """Nombre de ESPN → id de equipo (para los escudos), del listado de equipos de la competición."""
@@ -2204,6 +2321,8 @@ if view == "Picks":
     section_picks(tz)
 elif view == "Mercados":
     section_markets(tz)
+elif view == "Comparar":
+    section_compare(tz)
 elif view == "Analizar":
     section_manual(tz)
 elif view == "Rendimiento":
