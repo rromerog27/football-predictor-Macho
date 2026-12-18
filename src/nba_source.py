@@ -235,34 +235,143 @@ def fetch_seasons(seasons: list[int], today: date | None = None, session: reques
     return to_frame([e for chunk in chunks for e in chunk])
 
 
-def _summary_odds(session: requests.Session, event_id: str) -> dict | None:
-    data = _get(session, "summary", {"event": event_id})
+def _summary_odds(data: dict) -> dict | None:
     picks = [p for p in data.get("pickcenter") or [] if p]
     draftkings = [p for p in picks if (p.get("provider") or {}).get("name") == "DraftKings"]
     return parse_odds((draftkings or picks or [None])[0])
 
 
+# Línea de cada jugador en la ficha del partido (`boxscore.players`). Los que no jugaron quedan con 0 minutos.
+PLAYER_FIELDS = ("athlete_id", "name", "starter", "min", "pts", "fgm", "fga", "ftm", "fta", "oreb", "dreb", "ast",
+                 "stl", "blk", "tov", "pf", "pm")
+_BOX_KEYS = {"min": "MIN", "pts": "PTS", "oreb": "OREB", "dreb": "DREB", "ast": "AST", "stl": "STL", "blk": "BLK",
+             "tov": "TO", "pf": "PF", "pm": "+/-"}
+
+
+def _made_att(text) -> tuple[float, float]:
+    """"8-17" → (8, 17)."""
+    try:
+        made, att = str(text).split("-", 1)
+        return float(made), float(att)
+    except (TypeError, ValueError):
+        return 0.0, 0.0
+
+
+def parse_players(data: dict) -> dict[str, list[list]]:
+    """Ficha de un partido → {id de equipo: [[campos de PLAYER_FIELDS], ...]}; vacío si no hay boxscore."""
+    out = {}
+    for team in (data.get("boxscore") or {}).get("players") or []:
+        tid = str((team.get("team") or {}).get("id"))
+        stats = (team.get("statistics") or [{}])[0]
+        idx = {k: i for i, k in enumerate(stats.get("names") or stats.get("labels") or [])}
+        rows = []
+        for a in stats.get("athletes") or []:
+            ath = a.get("athlete") or {}
+            vals = a.get("stats") or []
+            line = {k: 0.0 for k in PLAYER_FIELDS[3:]}
+            if vals and not a.get("didNotPlay"):
+                cell = {key: vals[i] for key, i in idx.items() if i < len(vals)}
+                for field, key in _BOX_KEYS.items():
+                    v = _num(cell.get(key))
+                    line[field] = 0.0 if np.isnan(v) else v
+                line["fgm"], line["fga"] = _made_att(cell.get("FG"))
+                line["ftm"], line["fta"] = _made_att(cell.get("FT"))
+            rows.append([str(ath.get("id")), ath.get("displayName") or "", int(bool(a.get("starter")))]
+                        + [line[k] for k in PLAYER_FIELDS[3:]])
+        if rows:
+            out[tid] = rows
+    return out
+
+
+_CACHE_FILES = {"odds": "odds_nba.json", "players": "players_nba.json"}
+
+
+def _fetch_details(event_ids: list[str], want: str, session: requests.Session | None = None, workers: int = 8,
+                   progress=None) -> dict[str, dict | None]:
+    """Datos de la ficha de partidos ya jugados (`want`: "odds" o "players"), una petición por partido. Cada
+    ficha que se baja llena las dos cachés (sin caducidad: los partidos jugados no cambian); los que fallan se
+    reintentan la próxima vez. `progress(hechos, total)` se llama cada tanto."""
+    session = session or requests.Session()
+    with _ODDS_LOCK:
+        caches = {}
+        for name, file in _CACHE_FILES.items():
+            path = CACHE_DIR / file
+            caches[name] = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+        missing = [e for e in dict.fromkeys(event_ids) if e not in caches[want]]
+
+        def job(event_id: str):
+            try:
+                data = _get(session, "summary", {"event": event_id})
+            except NBASourceError:
+                return event_id, None
+            return event_id, {"odds": _summary_odds(data), "players": parse_players(data)}
+
+        chunk = 400
+        for start in range(0, len(missing), chunk):
+            with ThreadPoolExecutor(workers) as ex:
+                for event_id, parts in ex.map(job, missing[start:start + chunk]):
+                    if parts is not None:
+                        for name, cache in caches.items():
+                            cache[event_id] = parts[name]
+            for name, file in _CACHE_FILES.items():
+                write_atomic(CACHE_DIR / file, json.dumps(caches[name]))
+            if progress:
+                progress(min(start + chunk, len(missing)), len(missing))
+    return {e: caches[want].get(e) for e in event_ids}
+
+
 def fetch_past_odds(event_ids: list[str], session: requests.Session | None = None, workers: int = 8
                     ) -> dict[str, dict | None]:
-    """Cuotas de cierre de partidos ya jugados, desde la ficha de cada uno (una petición por partido,
-    caché sin caducidad: los partidos jugados no cambian). Los que fallan se reintentan la próxima vez."""
+    """Cuotas de cierre de partidos ya jugados, desde la ficha de cada uno."""
+    return _fetch_details(event_ids, "odds", session, workers)
+
+
+def fetch_box_scores(event_ids: list[str], session: requests.Session | None = None, workers: int = 8,
+                     progress=None) -> dict[str, dict]:
+    """Línea de cada jugador de partidos ya jugados: {partido: {equipo: [[PLAYER_FIELDS], ...]}}."""
+    return {k: v for k, v in _fetch_details(event_ids, "players", session, workers, progress).items() if v}
+
+
+def box_frame(box: dict[str, dict]) -> pd.DataFrame:
+    """Salida de `fetch_box_scores` → una fila por jugador y partido (`id`, `team_id` y PLAYER_FIELDS)."""
+    rows = [(event_id, team_id, *line) for event_id, teams in box.items() for team_id, lines in teams.items()
+            for line in lines]
+    df = pd.DataFrame(rows, columns=["id", "team_id", *PLAYER_FIELDS])
+    return df.astype({k: float for k in PLAYER_FIELDS[3:]})
+
+
+def fetch_rosters(session: requests.Session | None = None, workers: int = 6) -> dict[str, set[str]]:
+    """Plantel actual de cada equipo (ids de ESPN de los jugadores), una petición por equipo. Los equipos que
+    fallan quedan afuera del resultado."""
     session = session or requests.Session()
-    cache_file = CACHE_DIR / "odds_nba.json"
-    with _ODDS_LOCK:
-        cache = json.loads(cache_file.read_text(encoding="utf-8")) if cache_file.exists() else {}
-        missing = [e for e in dict.fromkeys(event_ids) if e not in cache]
-        if missing:
-            def job(event_id: str):
-                try:
-                    return event_id, _summary_odds(session, event_id), True
-                except NBASourceError:
-                    return event_id, None, False
-            with ThreadPoolExecutor(workers) as ex:
-                for event_id, odds, ok in ex.map(job, missing):
-                    if ok:
-                        cache[event_id] = odds
-            write_atomic(cache_file, json.dumps(cache))
-    return {e: cache.get(e) for e in event_ids}
+
+    def job(team_id: str):
+        try:
+            data = _get(session, f"teams/{team_id}/roster", {})
+        except NBASourceError:
+            return team_id, None
+        return team_id, {str(a.get("id")) for a in data.get("athletes") or [] if a.get("id")}
+
+    with ThreadPoolExecutor(workers) as ex:
+        return {t: r for t, r in ex.map(job, sorted(NBA_TEAM_IDS, key=int)) if r}
+
+
+def fetch_injuries(session: requests.Session | None = None) -> pd.DataFrame:
+    """Reporte de lesionados de ESPN al momento: una fila por jugador con `team_id`, `athlete_id`, `name`,
+    `status` ("Out" o "Day-To-Day"), `comment` (la nota corta, en inglés), `return_date` y `updated`."""
+    session = session or requests.Session()
+    rows = []
+    for team in _get(session, "injuries", {}).get("injuries") or []:
+        for inj in team.get("injuries") or []:
+            ath = inj.get("athlete") or {}
+            links = " ".join(link.get("href") or "" for link in ath.get("links") or [])
+            athlete_id = links.split("/id/", 1)[1].split("/", 1)[0] if "/id/" in links else None
+            if not athlete_id:
+                continue
+            rows.append({"team_id": str(team.get("id")), "athlete_id": athlete_id, "name": ath.get("displayName") or "",
+                         "status": inj.get("status") or "", "comment": inj.get("shortComment") or "",
+                         "return_date": (inj.get("details") or {}).get("returnDate"), "updated": inj.get("date")})
+    return pd.DataFrame(rows, columns=["team_id", "athlete_id", "name", "status", "comment", "return_date", "updated"])
 
 
 def with_past_odds(games: pd.DataFrame, session: requests.Session | None = None) -> pd.DataFrame:

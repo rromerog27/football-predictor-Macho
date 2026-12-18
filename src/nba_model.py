@@ -378,6 +378,10 @@ def evaluate(wf: pd.DataFrame) -> dict:
         "winner_model": float(((w["p_home"] > 0.5) == (margin > 0)).mean()),
         "winner_market": float(((p_mkt > 0.5) == (margin > 0).to_numpy()).mean()),
     }
+    if "base_margin" in w:  # pronósticos corregidos por las bajas: también el modelo de equipos solo
+        out |= {"margin_rmse_base": rmse(margin - w["base_margin"]), "total_rmse_base": rmse(total - w["base_total"]),
+                "logloss_base": logloss(w["base_p_home"].to_numpy()),
+                "winner_base": float(((w["base_p_home"] > 0.5) == (margin > 0)).mean())}
     opened = w[w["total_open"].notna()]
     edge = opened["pred_total"] - opened["total_open"]
     big = edge.abs() >= TOTAL_EDGE
