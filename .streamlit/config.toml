@@ -2,22 +2,23 @@
 [theme]
 # Tema claro u oscuro según el sistema (móvil o computadora). Los componentes propios usan las
 # variables --fc-* de src/ui_theme.py, que tienen valores para los dos modos.
-# Sistema visual: tipografía Inter, bordes finos y esquinas suaves en todos los widgets.
-font = "Inter:https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap"
+# Sistema visual: tipografía Archivo (con ancho variable: la versión angosta se usa en la fecha y en las
+# cifras grandes, como en un marcador), verde césped como color de la app y bordes finos sin sombras.
+font = "Archivo:https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,100..900&display=swap"
 headingFontWeights = [800, 700, 700, 700, 700, 700]
-baseRadius = "0.625rem"
+baseRadius = "0.5rem"
 showWidgetBorder = true
 showSidebarBorder = true
 metricValueFontSize = "1.6rem"
 
 [theme.light]
 base = "light"
-primaryColor = "#1D4ED8"
+primaryColor = "#0E6B3F"
 backgroundColor = "#FFFFFF"
-secondaryBackgroundColor = "#F1F5F9"
-textColor = "#0F172A"
-borderColor = "#E3E8EF"
-dataframeHeaderBackgroundColor = "#F8FAFC"
+secondaryBackgroundColor = "#EEF2EE"
+textColor = "#14211A"
+borderColor = "#DCE2DD"
+dataframeHeaderBackgroundColor = "#F6F8F5"
 blueColor = "#1D4ED8"
 greenColor = "#16A34A"
 orangeColor = "#D97706"
@@ -25,24 +26,24 @@ redColor = "#DC2626"
 
 [theme.light.sidebar]
 backgroundColor = "#FFFFFF"
-secondaryBackgroundColor = "#F1F5F9"
+secondaryBackgroundColor = "#EEF2EE"
 
 [theme.dark]
 base = "dark"
-primaryColor = "#5B8DEF"
-backgroundColor = "#0B0F17"
-secondaryBackgroundColor = "#1A2332"
-textColor = "#E6EBF2"
-borderColor = "#263142"
-dataframeHeaderBackgroundColor = "#131A26"
+primaryColor = "#4FBF85"
+backgroundColor = "#0B120E"
+secondaryBackgroundColor = "#18221C"
+textColor = "#E6EEE9"
+borderColor = "#25322A"
+dataframeHeaderBackgroundColor = "#121B16"
 blueColor = "#5B8DEF"
 greenColor = "#3FBF6E"
 orangeColor = "#F0A43A"
 redColor = "#F26B6B"
 
 [theme.dark.sidebar]
-backgroundColor = "#0F141E"
-secondaryBackgroundColor = "#1A2332"
+backgroundColor = "#0E1611"
+secondaryBackgroundColor = "#18221C"
 
 [client]
 # Menú de Streamlit reducido: sin opciones de desarrollador para el usuario final.

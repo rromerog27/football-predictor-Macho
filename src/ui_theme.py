@@ -49,46 +49,53 @@ RED = "#DC2626"
 # gris = información secundaria. Los mismos valores están en .streamlit/config.toml.
 
 TOKENS = {
-    "bg": "#F4F6FA",             # lienzo de la página
+    "bg": "#F2F4F1",             # lienzo de la página (gris con un toque de césped)
     "surface": WHITE,            # tarjetas
-    "surface-2": GRAY_50,        # superficies secundarias dentro de una tarjeta
-    "border": "#E3E8EF",
-    "border-strong": "#CBD5E1",
-    "text": INK_900,
-    "muted": INK_600,
-    "faint": INK_400,
+    "surface-2": "#F6F8F5",      # superficies secundarias dentro de una tarjeta
+    "border": "#DCE2DD",
+    "border-strong": "#C3CCC5",
+    "text": "#14211A",
+    "muted": "#55635B",
+    "faint": "#7D8981",
+    # Verde césped: el color de la app (navegación, enlaces, botones, estado elegido). No es un color
+    # de datos: el verde de "acertó" es --fc-green y siempre va con ✓ y texto.
+    "brand": "#0E6B3F", "brand-soft": "#E6F1EA", "brand-ink": "#0B4F2F",
+    "on-brand": WHITE,           # texto sobre un fondo verde de la app (6.6:1)
+    # Franjas del césped cortado (la banda de la fecha); el texto blanco encima pasa 4.5:1 en las dos.
+    "pitch-a": "#0E6B3F", "pitch-b": "#0B5E37",
     "blue": BLUE, "blue-soft": "#EEF3FF", "blue-ink": BLUE_DARK,
     "green": GREEN, "green-soft": "#ECFBF1", "green-ink": "#166534",
     "yellow": AMBER, "yellow-soft": "#FFF6E5", "yellow-ink": "#92400E",
     "red": RED, "red-soft": "#FEF1F1", "red-ink": "#991B1B",
-    "radius": "14px",
-    "radius-sm": "10px",
-    "shadow": "0 1px 2px rgba(15,23,42,.04), 0 1px 3px rgba(15,23,42,.06)",
-    "shadow-hover": "0 8px 20px -6px rgba(15,23,42,.14), 0 2px 4px rgba(15,23,42,.05)",
+    "radius": "10px",
+    "radius-sm": "6px",
+    # Plano: bordes finos en lugar de sombras (las tarjetas no flotan ni se levantan al pasar el ratón).
+    "shadow": "none",
+    "shadow-hover": "none",
     "ease": ".15s ease",
 }
 # Modo oscuro: los mismos roles con valores para fondo oscuro (se aplican si el sistema del usuario
 # está en oscuro; .streamlit/config.toml define el tema oscuro de los widgets con los mismos colores).
 DARK_TOKENS = {
     **TOKENS,
-    "bg": "#0B0F17",
-    "surface": "#131A26",
-    "surface-2": "#1A2332",
-    "border": "#263142",
-    "border-strong": "#364357",
-    "text": "#E6EBF2",
-    "muted": "#A3AEBE",
-    "faint": "#6B778A",
+    "bg": "#0B120E",
+    "surface": "#121B16",
+    "surface-2": "#18221C",
+    "border": "#25322A",
+    "border-strong": "#35453B",
+    "text": "#E6EEE9",
+    "muted": "#A3B1A8",
+    "faint": "#748279",
+    "brand": "#4FBF85", "brand-soft": "#14271C", "brand-ink": "#9EDDBB", "on-brand": "#0B120E",
+    "pitch-a": "#0F4A2E", "pitch-b": "#0C4128",
     "blue": "#5B8DEF", "blue-soft": "#17233D", "blue-ink": "#A9C4FA",
     "green": "#3FBF6E", "green-soft": "#12291C", "green-ink": "#86E0A8",
     "yellow": "#F0A43A", "yellow-soft": "#2C2112", "yellow-ink": "#F6C77A",
     "red": "#F26B6B", "red-soft": "#2D1517", "red-ink": "#F7A3A3",
-    "shadow": "0 1px 2px rgba(0,0,0,.35), 0 1px 3px rgba(0,0,0,.25)",
-    "shadow-hover": "0 8px 20px -6px rgba(0,0,0,.55), 0 2px 4px rgba(0,0,0,.3)",
 }
 BORDER = TOKENS["border"]
 GRID = "#EEF2F7"            # líneas de cuadrícula de los gráficos
-FONT = "Inter, system-ui, -apple-system, 'Segoe UI', sans-serif"
+FONT = "Archivo, system-ui, -apple-system, 'Segoe UI', sans-serif"
 
 
 # Íconos del botón de tema (trazos de 24×24).
@@ -125,7 +132,7 @@ def inject_global_css() -> str:
         background: var(--fc-surface); border: 1px solid var(--fc-border); box-shadow: var(--fc-shadow);
     }}
     .fc-theme-btn:hover {{ border-color: var(--fc-muted); }}
-    .fc-theme-btn:focus-visible {{ outline: 2px solid var(--fc-blue); outline-offset: 2px; }}
+    .fc-theme-btn:focus-visible {{ outline: 2px solid var(--fc-brand); outline-offset: 2px; }}
     /* Ícono como máscara (st.html quita los <svg>): luna en modo claro, sol en modo oscuro. */
     .fc-theme-btn::before {{
         content: ""; width: 1.1rem; height: 1.1rem; background: currentColor;
@@ -156,16 +163,13 @@ def inject_global_css() -> str:
     [data-testid="stMetricLabel"], [data-testid="stMetricLabel"] p {{ color: var(--fc-muted) !important; }}
     div[data-testid="stMetricValue"], div[data-testid="stMetricValue"] p {{ color: var(--fc-text) !important; font-weight: 700; }}
 
-    /* -- Botones: transición corta y elevación de 1px al pasar el ratón -- */
+    /* -- Botón principal: el texto sobre el verde de la app (oscuro en modo oscuro, donde el verde es claro) -- */
+    [data-testid^="stBaseButton-primary"], [data-testid^="stBaseButton-primary"] p {{ color: var(--fc-on-brand) !important; }}
+    /* -- Botones: transición corta del color al pasar el ratón (sin elevación) -- */
     [data-testid^="stBaseButton-primary"], [data-testid^="stBaseButton-secondary"], [data-testid^="stBaseLinkButton"] {{
-        transition: background-color var(--fc-ease), border-color var(--fc-ease), box-shadow var(--fc-ease),
-                    transform var(--fc-ease);
+        transition: background-color var(--fc-ease), border-color var(--fc-ease);
     }}
-    [data-testid^="stBaseButton-primary"]:hover:not(:disabled), [data-testid^="stBaseButton-secondary"]:hover:not(:disabled),
-    [data-testid^="stBaseLinkButton"]:hover {{
-        transform: translateY(-1px);
-        box-shadow: var(--fc-shadow-hover);
-    }}
+
 
     /* -- Navegación superior (st.tabs) en estilo píldora -- */
     div[data-testid="stTabs"] div[role="tablist"] {{
@@ -180,9 +184,9 @@ def inject_global_css() -> str:
         color: var(--fc-muted);
     }}
     div[data-testid="stTabs"] div[data-testid="stTab"][aria-selected="true"] {{
-        color: var(--fc-blue);
-        background-color: var(--fc-blue-soft);
-        box-shadow: inset 0 -3px 0 0 var(--fc-blue);
+        color: var(--fc-brand);
+        background-color: var(--fc-brand-soft);
+        box-shadow: inset 0 -3px 0 0 var(--fc-brand);
     }}
     div[data-testid="stTabs"] div[data-testid="stTab"] p {{
         font-size: 14.5px;
