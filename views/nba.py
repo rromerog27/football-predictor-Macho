@@ -4,7 +4,8 @@ Datos de ESPN (`src/nba_source.py`) y modelo de ataque/defensa por puntos con lo
 cansancio (`src/nba_model.py`). Medido contra el cierre de DraftKings en 1.463 partidos de
 2025-26 y 2026-27, el modelo se equivoca más que la casa (ver la vista Rendimiento y el
 README): por eso la probabilidad que se muestra primero es la de la casa sin margen, y el
-modelo va como segunda opinión.
+modelo va como segunda opinión. La vista Picks junta las reglas que se sostuvieron en los
+partidos jugados (`nm.total_pick`, `nm.winner_pick`) con su récord.
 """
 
 from __future__ import annotations
@@ -22,7 +23,7 @@ from src import nba_model as nm
 from src import nba_source as ns
 
 LOGO = "https://a.espncdn.com/i/teamlogos/nba/500/{}.png"  # por abreviatura de ESPN en minúscula
-VIEWS = ["Partidos", "Equipos", "Rendimiento"]
+VIEWS = ["Partidos", "Picks", "Equipos", "Rendimiento"]
 WEEKDAYS = ["lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo"]
 MONTHS = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre",
           "noviembre", "diciembre"]
@@ -78,6 +79,38 @@ PAGE_CSS = """
 .nb-pill.live { background: var(--fc-red-soft); color: var(--fc-red-ink); border-color: transparent; }
 .nb-pill.tired { background: var(--fc-yellow-soft); color: var(--fc-yellow-ink); border-color: transparent; }
 
+.nb-pill.ok { background: var(--fc-green-soft); color: var(--fc-green-ink); border-color: transparent; }
+.nb-pill.miss { background: var(--fc-red-soft); color: var(--fc-red-ink); border-color: transparent; }
+.nb-pill.pick { background: var(--fc-brand-soft); color: var(--fc-brand-ink); border-color: transparent; }
+
+/* Picks */
+.nb-sec { display: flex; align-items: baseline; justify-content: space-between; gap: 4px 12px; flex-wrap: wrap; margin: 20px 0 8px; }
+.nb-sec h3 { font-size: 1.125rem; font-weight: 700; color: var(--fc-text); margin: 0; padding: 0; letter-spacing: -.005em; }
+.nb-sec span { font-size: .82rem; color: var(--fc-muted); }
+.nb-picks { display: grid; grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); gap: 12px; margin-bottom: 8px; }
+.nb-pick { background: var(--fc-surface); border: 1px solid var(--fc-border); border-radius: var(--fc-radius); padding: 12px 14px;
+  min-width: 0; display: flex; flex-direction: column; }
+.nb-pick-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.nb-pick-match { display: flex; align-items: center; gap: 6px; margin-top: 10px; font-size: .9rem; font-weight: 700;
+  color: var(--fc-text); min-width: 0; white-space: nowrap; }
+.nb-pick-match i { font-style: normal; color: var(--fc-faint); font-weight: 500; }
+.nb-pick-what { font-size: 1.4rem; font-weight: 800; font-stretch: 80%; line-height: 1.15; color: var(--fc-text); margin: 6px 0 10px; }
+.nb-pick-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; border-top: 1px solid var(--fc-border);
+  padding-top: 8px; font-variant-numeric: tabular-nums; }
+.nb-pick-grid.c3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.nb-pick-grid span { display: block; font-size: .72rem; font-weight: 600; color: var(--fc-faint); white-space: nowrap; }
+.nb-pick-grid b { font-size: 1.15rem; font-weight: 800; font-stretch: 85%; color: var(--fc-text); }
+.nb-pick .nb-foot { margin-top: auto; padding-top: 8px; }
+.nb-list { background: var(--fc-surface); border: 1px solid var(--fc-border); border-radius: var(--fc-radius); margin-bottom: 8px; }
+.nb-row { display: grid; grid-template-columns: 92px minmax(0, 1fr) auto auto; gap: 12px; align-items: center; padding: 9px 14px;
+  border-bottom: 1px solid var(--fc-border); font-size: .86rem; font-variant-numeric: tabular-nums; }
+.nb-row:last-child { border-bottom: none; }
+.nb-row .d { color: var(--fc-muted); font-size: .78rem; white-space: nowrap; }
+.nb-row .m { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--fc-text); font-weight: 600; }
+.nb-row .m small { font-weight: 500; color: var(--fc-muted); margin-left: 6px; font-size: .8rem; }
+.nb-row .w { color: var(--fc-text); font-weight: 700; white-space: nowrap; }
+.nb-summary { font-size: .88rem; color: var(--fc-text); margin: 4px 0 10px; }
+
 /* Equipos y rendimiento */
 .nb-table { width: 100%; border-collapse: collapse; background: var(--fc-surface); border: 1px solid var(--fc-border);
   border-radius: var(--fc-radius); overflow: hidden; font-variant-numeric: tabular-nums; font-size: .88rem; }
@@ -106,6 +139,9 @@ PAGE_CSS = """
   .nb-hide-sm { display: none; }
   .nb-table .full { display: none; }
   .nb-table .short { display: inline; }
+  .nb-picks { grid-template-columns: minmax(0, 1fr); }
+  .nb-row { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "d r" "m m" "w w"; gap: 2px 10px; }
+  .nb-row .d { grid-area: d; } .nb-row .m { grid-area: m; } .nb-row .w { grid-area: w; } .nb-row .r { grid-area: r; }
 }
 </style>
 """
@@ -265,7 +301,7 @@ def _game_html(row, ratings: nm.Ratings | None, records: dict, tz: str) -> str:
         if not row.completed and np.isfinite(opened) and abs(pred.total - opened) >= nm.TOTAL_EDGE:
             side = "más" if pred.total > opened else "menos"
             foot += (f"<div class='nb-foot lean'>El modelo se separa {abs(pred.total - opened):.1f} puntos de la línea de "
-                     f"apertura ({opened:.1f}): se inclina por el {side}. Ver Rendimiento antes de apostarlo.</div>")
+                     f"apertura ({opened:.1f}): se inclina por el {side}. En Picks, si la línea ya se movió a su favor.</div>")
     return (f"<div class='nb-game'><div class='nb-top'><b>{when:%H:%M}</b>{status}{kind}{neutral}{tired}</div>{teams}"
             f"<div class='nb-grid'>{''.join(grid)}</div>{foot}</div>")
 
@@ -319,6 +355,258 @@ def section_games(tz: str, today: date) -> None:
     st.markdown(f"<div class='nb-games'>{cards}</div>", unsafe_allow_html=True)
 
 
+# ---------------------------------------------------------------------------
+# Picks
+# ---------------------------------------------------------------------------
+
+STATUS_LABEL = {"a favor": "Línea a favor", "quieta": "Línea quieta", "en contra": "Línea en contra"}
+
+
+def _sec(title: str, note: str = "") -> None:
+    note_html = f"<span>{_esc(note)}</span>" if note else ""
+    st.markdown(f"<div class='nb-sec'><h3>{_esc(title)}</h3>{note_html}</div>", unsafe_allow_html=True)
+
+
+def _result_pill(result: int | None) -> str:
+    if result is None:
+        return ""
+    if result > 0:
+        return "<span class='nb-pill ok'>✓ Ganó</span>"
+    return "<span class='nb-pill miss'>✗ Perdió</span>" if result < 0 else "<span class='nb-pill'>Push</span>"
+
+
+def _live(row) -> bool:
+    return not row.completed and any(w in row.status for w in ("IN_PROGRESS", "HALFTIME", "END_PERIOD"))
+
+
+def _rates(summary: pd.DataFrame) -> dict[tuple[str, str], tuple[int, int, float, float]]:
+    """Récord de todas las temporadas juntas por (tipo, estado): aciertos, picks, probabilidad media y ROI."""
+    out = {}
+    for (kind, status), g in summary.groupby(["kind", "status"], sort=False):
+        n = int(g["n"].sum())
+        if not n:
+            continue
+        mean_p = float((g["mean_p"] * g["n"]).sum() / n) if g["mean_p"].notna().all() else np.nan
+        out[(kind, status)] = (int(g["hits"].sum()), n, mean_p, float((g["roi"] * g["n"]).sum() / n))
+    return out
+
+
+def _pct(rate: tuple | None) -> str:
+    return f"{rate[0] / rate[1]:.0%}" if rate else "—"
+
+
+def _match(row) -> str:
+    mid = (f"<i>{row.home_score:.0f}–{row.away_score:.0f}</i>" if row.completed and np.isfinite(_num(row.home_score))
+           else "<i>vs</i>")
+    return (f"<div class='nb-pick-match'>{_logo(row.home_abbr)}{_esc(row.home_abbr)}{mid}{_logo(row.away_abbr)}"
+            f"{_esc(row.away_abbr)}</div>")
+
+
+def _short_day(day: pd.Timestamp) -> str:
+    return f"{WEEKDAYS[day.weekday()][:3]} {day:%d/%m}"
+
+
+def _day_picks(games: pd.DataFrame, ratings: nm.Ratings) -> tuple[list, list]:
+    """(totales, ganadores) del día: listas de (fila, pick)."""
+    totals, winners = [], []
+    for row in games.itertuples():
+        pred = nm.predict(ratings, row.home_id, row.away_id, bool(row.neutral), bool(row.home_b2b), bool(row.away_b2b))
+        tp = nm.total_pick(pred.total, _num(row.total_open), _num(row.total))
+        if tp is not None:
+            totals.append((row, tp))
+        wp = nm.winner_pick(nm.market_p_home(_num(row.ml_home), _num(row.ml_away)), pred.p_home)
+        if wp is not None:
+            winners.append((row, wp))
+    return totals, winners
+
+
+def _total_card(row, tp: nm.TotalPick, rate: tuple | None, tz: str) -> str:
+    points = _num(row.home_score) + _num(row.away_score)
+    res = tp.result(points) if row.completed and np.isfinite(points) else None
+    chip = _result_pill(res) or ("<span class='nb-pill live'>En juego</span>" if _live(row) else
+                                 "<span class='nb-pill pick'>Línea a favor</span>")
+    rate_title = (f"Picks así en partidos jugados de las dos temporadas: salieron {rate[0]} de {rate[1]} apostando a la "
+                  "línea de apertura" if rate else "Sin historial")
+    if row.completed:
+        foot = f"Terminó con {points:.0f} puntos, contra la apertura de {tp.line_open:.1f}."
+    else:
+        better = "o menos" if tp.side > 0 else "o más"
+        foot = (f"Tomalo solo si tu casa da {tp.line_open:.1f} {better} (la apertura), con cuota cerca de 1.90. "
+                f"A {tp.line_now:.1f}, la línea de ahora, ya no hay ventaja.")
+    return ("<div class='nb-pick'>"
+            f"<div class='nb-pick-head'><span class='nb-top'><b>{row.date.tz_convert(tz):%H:%M}</b>Total</span>{chip}</div>"
+            f"{_match(row)}<div class='nb-pick-what'>{_esc(tp.text())}</div>"
+            "<div class='nb-pick-grid'>"
+            f"<div><span>Apertura</span><b>{tp.line_open:.1f}</b></div>"
+            f"<div><span>{'Cierre' if row.completed else 'Ahora'}</span><b>{tp.line_now:.1f}</b></div>"
+            f"<div><span>Modelo</span><b>{tp.model:.1f}</b></div>"
+            f"<div><span title='{_esc(rate_title)}'>Histórico</span><b>{_pct(rate)}</b></div>"
+            f"</div><div class='nb-foot'>{foot}</div></div>")
+
+
+def _winner_card(row, wp: nm.WinnerPick, rate: tuple | None, tz: str) -> str:
+    side = "home" if wp.home else "away"
+    odds = _num(getattr(row, f"ml_{side}"))
+    res = None
+    if row.completed and np.isfinite(_num(row.home_score)):
+        res = 1 if (row.home_score > row.away_score) == wp.home else -1
+    chip = _result_pill(res) or f"<span class='nb-pill pick'>{_esc(wp.tier)}</span>"
+    rate_title = (f"Picks de este nivel en partidos jugados: salieron {rate[0]} de {rate[1]} (decían {rate[2]:.0%})"
+                  if rate else "Sin historial")
+    odds_html = f"{odds:.2f}" if np.isfinite(odds) else "—"
+    return ("<div class='nb-pick'>"
+            f"<div class='nb-pick-head'><span class='nb-top'><b>{row.date.tz_convert(tz):%H:%M}</b>Ganador</span>{chip}</div>"
+            f"{_match(row)}<div class='nb-pick-what'>Gana {_esc(getattr(row, f'{side}_name'))}</div>"
+            "<div class='nb-pick-grid c3'>"
+            f"<div><span title='Lo menos entre la casa y el modelo'>Probabilidad</span><b>{wp.p:.0%}</b></div>"
+            f"<div><span>Cuota justa</span><b>{wp.fair_odds:.2f}</b></div>"
+            f"<div><span title='DraftKings'>Cuota casa</span><b>{odds_html}</b></div>"
+            f"</div><div class='nb-foot'>Casa {wp.p_market:.0%} y modelo {wp.p_model:.0%}."
+            + (f" <span title='{_esc(rate_title)}'>Los {wp.tier.lower()}s salieron {_pct(rate)}.</span>" if rate else "")
+            + "</div></div>")
+
+
+def _skipped_html(rows: list, tz: str) -> str:
+    out = []
+    for row, tp in rows:
+        points = _num(row.home_score) + _num(row.away_score)
+        res = tp.result(points) if row.completed and np.isfinite(points) else None
+        status = f"<span class='nb-pill'>{STATUS_LABEL[tp.status]}</span>"
+        out.append(f"<div class='nb-row'><span class='d'>{row.date.tz_convert(tz):%H:%M}</span>"
+                   f"<span class='m'>{_esc(row.home_abbr)} vs {_esc(row.away_abbr)}<small>modelo {tp.model:.1f}</small></span>"
+                   f"<span class='w'>{_esc(tp.text())} · {'cierre' if row.completed else 'ahora'} {tp.line_now:.1f}</span>"
+                   f"<span class='r'>{_result_pill(res) or status}</span></div>")
+    return f"<div class='nb-list'>{''.join(out)}</div>"
+
+
+RECORD_ROWS = [(("Total", "a favor"), "Total, línea a favor (el pick)"), (("Total", "quieta"), "Total, línea quieta"),
+               (("Total", "en contra"), "Total, línea en contra")] + \
+              [((name, ""), f"Ganador, {name.lower()} ({low:.0%}+)") for name, low in nm.WINNER_TIERS]
+
+
+def _record_table(summary: pd.DataFrame, rates: dict) -> str:
+    seasons = sorted(summary["season"].unique())
+    head = ("<tr><th>Pick</th>" + "".join(f"<th>{ns.season_label(s)}</th>" for s in seasons)
+            + "<th>ROI</th></tr>")
+    rows = []
+    for key, label in RECORD_ROWS:
+        if key not in rates:
+            continue
+        cells = []
+        for s in seasons:
+            g = summary[(summary["season"] == s) & (summary["kind"] == key[0]) & (summary["status"] == key[1])]
+            cells.append(f"<td>{g['rate'].iloc[0]:.0%} <span class='nb-hide-sm'>({int(g['hits'].iloc[0])} de "
+                         f"{int(g['n'].iloc[0])})</span></td>" if len(g) and g["n"].iloc[0] else "<td>—</td>")
+        rows.append(f"<tr><td>{_esc(label)}</td>{''.join(cells)}<td>{rates[key][3]:+.0%}</td></tr>")
+    return f"<table class='nb-table lead1'><thead>{head}</thead><tbody>{''.join(rows)}</tbody></table>"
+
+
+def _recent_html(hist: pd.DataFrame) -> str:
+    out = []
+    for r in hist.itertuples():
+        what = r.text if r.kind == "Total" else f"{r.text} · {r.kind.lower()} {r.p:.0%}"
+        out.append(f"<div class='nb-row'><span class='d'>{_short_day(r.day)}</span>"
+                   f"<span class='m'>{_esc(r.home_abbr)} {r.home_score:.0f}–{r.away_score:.0f} {_esc(r.away_abbr)}</span>"
+                   f"<span class='w'>{_esc(what)}</span><span class='r'>{_result_pill(int(r.result))}</span></div>")
+    return f"<div class='nb-list'>{''.join(out)}</div>"
+
+
+def section_picks(tz: str, today: date) -> None:
+    day = _pick_day(tz)
+    with st.spinner("Buscando los partidos y ajustando el modelo…"):
+        try:
+            table, ratings, error = _context(day, today)
+        except ns.NBASourceError as exc:
+            st.markdown(f"<div class='nb-empty'>No se pudieron bajar los partidos de ESPN ({_esc(exc)}). "
+                        "Probá de nuevo en un rato.</div>", unsafe_allow_html=True)
+            return
+    games = table[table["day"] == pd.Timestamp(day)].sort_values(["date", "id"])
+    games = games.reindex(columns=list(dict.fromkeys([*games.columns, *ns.ODDS_COLUMNS])))
+    if games.empty:
+        st.markdown(f"<div class='nb-empty'>No hay partidos de la NBA el {_long_date(day).lower()}. "
+                    "Usá las flechas para ir a otro día.</div>", unsafe_allow_html=True)
+        return
+    if ratings is None:
+        st.markdown(f"<div class='nb-empty'>No se pudo ajustar el modelo: {_esc(error)}</div>", unsafe_allow_html=True)
+        return
+    with st.spinner("Revisando cómo les fue a los picks en partidos ya jugados…"):
+        try:
+            hist = _pick_history(ns.season_of(today), today)
+        except ns.NBASourceError:
+            hist = nm.pick_history(pd.DataFrame(columns=["completed"]))
+    summary = nm.pick_summary(hist)
+    rates = _rates(summary)
+
+    totals, winners = _day_picks(games, ratings)
+    picks = [(row, tp) for row, tp in totals if tp.status == "a favor"]
+    skipped = [(row, tp) for row, tp in totals if tp.status != "a favor"]
+    no_odds = int(games["total"].isna().sum())
+    extra = f" {len(picks)} pick{'' if len(picks) == 1 else 's'} de total y {len(winners)} de ganador."
+    if no_odds:
+        extra += f" {no_odds} sin cuotas de la casa todavía."
+    _day_band(day, len(games), tz, extra)
+    st.markdown("<div class='nb-note'><b>Total</b>: el modelo se separa 3 puntos o más de la línea de apertura de "
+                "DraftKings <b>y la línea ya se movió hacia el modelo</b>. Sirve solo si tu casa todavía tiene la línea "
+                "de apertura o una mejor: a la línea de ahora no hay ventaja. <b>Ganador</b>: favoritos en los que "
+                "coinciden la casa y el modelo, para armar parlays. Nada de esto es una recomendación de apuesta."
+                "</div>", unsafe_allow_html=True)
+
+    fav = rates.get(("Total", "a favor"))
+    _sec(f"Totales ({len(picks)})", f"En partidos jugados salieron {_pct(fav)} a la apertura" if fav else "")
+    if picks:
+        picks.sort(key=lambda x: (x[0].date, -x[1].edge))
+        st.markdown(f"<div class='nb-picks'>{''.join(_total_card(r, tp, fav, tz) for r, tp in picks)}</div>",
+                    unsafe_allow_html=True)
+    elif no_odds == len(games):
+        st.markdown("<div class='nb-empty'>Todavía no hay líneas de la casa para estos partidos. DraftKings suele "
+                    "publicarlas el día anterior.</div>", unsafe_allow_html=True)
+    else:
+        st.markdown("<div class='nb-empty'>Ningún total cumple la regla en este día.</div>", unsafe_allow_html=True)
+
+    if skipped:
+        quiet, against = rates.get(("Total", "quieta")), rates.get(("Total", "en contra"))
+        note = (f"Si la línea queda quieta salieron {_pct(quiet)}; en contra, {_pct(against)}" if quiet and against
+                else "")
+        _sec(f"Totales sin el mercado a favor ({len(skipped)})", note)
+        st.markdown("<div class='nb-note'>El modelo se separa de la apertura, pero la línea no se movió hacia él. "
+                    "No los juegues: el modelo solo ganó cuando el mercado terminó dándole la razón. Si más tarde la "
+                    "línea se mueve hacia el modelo, pasan arriba.</div>", unsafe_allow_html=True)
+        st.markdown(_skipped_html(sorted(skipped, key=lambda x: x[0].date), tz), unsafe_allow_html=True)
+
+    tier_rates = [f"{name.lower()}s {_pct(rates.get((name, '')))}" for name in nm.TIER_NAMES if rates.get((name, ""))]
+    _sec(f"Ganador ({len(winners)})", ("Salieron: " + ", ".join(tier_rates)) if tier_rates else "")
+    if winners:
+        winners.sort(key=lambda x: (-x[1].p, x[0].date))
+        st.markdown("<div class='nb-picks'>" + "".join(_winner_card(r, wp, rates.get((wp.tier, "")), tz)
+                                                       for r, wp in winners) + "</div>", unsafe_allow_html=True)
+        st.markdown("<div class='nb-note'>Aciertan más o menos lo que dicen, pero a la cuota de la casa no dejan "
+                    "ganancia (ver el ROI abajo): son para armar parlays, no para jugarlos solos.</div>",
+                    unsafe_allow_html=True)
+    else:
+        st.markdown("<div class='nb-empty'>Ningún favorito de 65% o más en el que coincidan la casa y el modelo.</div>",
+                    unsafe_allow_html=True)
+
+    if summary.empty:
+        return
+    _sec("Cómo les fue", "Partidos jugados; cada pick con el modelo de ese día")
+    st.markdown(_record_table(summary, rates), unsafe_allow_html=True)
+    st.markdown("<div class='nb-note' style='margin-top:10px'>Los totales se cuentan a la línea de apertura y a cuota "
+                "−110 (1.91), y su estado sale de cómo se movió la línea hasta el cierre. Sacarle ese ROI pide conseguir "
+                "la apertura cuando la línea ya se movió, o sea una casa más lenta que DraftKings: a la línea de cierre "
+                "estos mismos picks quedan en 50%. Los ganadores, a la cuota de cierre de DraftKings.</div>",
+                unsafe_allow_html=True)
+    shown = hist[((hist["kind"] == "Total") & (hist["status"] == "a favor")) | hist["kind"].isin(nm.TIER_NAMES)]
+    recent = shown[shown["day"] >= shown["day"].max() - pd.Timedelta(days=13)].sort_values(["date", "kind"],
+                                                                                           ascending=[False, True])
+    if not recent.empty:
+        with st.expander(f"Picks de los últimos 14 días ({len(recent)})", icon=":material/history:"):
+            tot = recent[(recent["kind"] == "Total") & (recent["result"] != 0)]
+            win = recent[recent["kind"] != "Total"]
+            st.markdown(f"<div class='nb-summary'>Totales: <b>{int((tot['result'] > 0).sum())} de {len(tot)}</b> · "
+                        f"Ganador: <b>{int((win['result'] > 0).sum())} de {len(win)}</b></div>", unsafe_allow_html=True)
+            st.markdown(_recent_html(recent), unsafe_allow_html=True)
+
+
 def section_teams(tz: str, today: date) -> None:
     day = pd.Timestamp.now(tz=tz).date()
     table, ratings, error = _context(day, today)
@@ -348,14 +636,25 @@ def section_teams(tz: str, today: date) -> None:
 
 
 @st.cache_data(ttl=6 * 3600, show_spinner=False)
-def _evaluation(season: int, today: date) -> dict[int, dict]:
-    """Pronósticos día a día de la temporada anterior y la actual (con la historia de la de antes) contra
-    el cierre de DraftKings."""
+def _walk_forward(season: int, today: date) -> pd.DataFrame:
+    """Pronósticos día a día de la temporada anterior y la actual (con la historia de la de antes), con las
+    cuotas de DraftKings de cada partido jugado."""
     games = ns.fetch_seasons([season - 2, season - 1, season], today=today)
     recent = ns.with_past_odds(games[games["season"] >= season - 1])
     games = pd.concat([games[games["season"] < season - 1], recent], ignore_index=True)
-    wf = nm.walk_forward(nm.add_rest(games.sort_values("date").reset_index(drop=True)), [season - 1, season])
+    return nm.walk_forward(nm.add_rest(games.sort_values("date").reset_index(drop=True)), [season - 1, season])
+
+
+@st.cache_data(ttl=6 * 3600, show_spinner=False)
+def _evaluation(season: int, today: date) -> dict[int, dict]:
+    """Modelo contra el cierre de DraftKings, por temporada y en total (clave 0)."""
+    wf = _walk_forward(season, today)
     return {s: nm.evaluate(wf[wf["season"] == s]) for s in (season - 1, season)} | {0: nm.evaluate(wf)}
+
+
+@st.cache_data(ttl=6 * 3600, show_spinner=False)
+def _pick_history(season: int, today: date) -> pd.DataFrame:
+    return nm.pick_history(_walk_forward(season, today))
 
 
 def _kpi(label: str, value: str, sub: str) -> str:
@@ -416,11 +715,14 @@ def section_performance(tz: str, today: date) -> None:
 tz = _browser_tz()
 today = pd.Timestamp.now(tz="America/New_York").date()
 st.markdown("<div class='nb-head'><div class='nb-title'>NBA</div><div class='nb-sub'>Partidos del día con las cuotas "
-            "de la casa sin margen y un modelo de equipos al lado: ataque, defensa, localía y cansancio.</div></div>",
+            "de la casa sin margen, un modelo de equipos al lado (ataque, defensa, localía y cansancio) y picks "
+            "medidos en partidos ya jugados.</div></div>",
             unsafe_allow_html=True)
 view = st.segmented_control("Sección", VIEWS, default=VIEWS[0], key="nb_view", required=True,
                             label_visibility="collapsed")
-if view == "Equipos":
+if view == "Picks":
+    section_picks(tz, today)
+elif view == "Equipos":
     section_teams(tz, today)
 elif view == "Rendimiento":
     section_performance(tz, today)
