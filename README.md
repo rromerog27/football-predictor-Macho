@@ -908,6 +908,11 @@ La ganancia es chica (la casa ya acierta mucho; la diferencia entre el modelo
 y la casa es ~0.015) pero firme, y mayor cuanto más margen tiene la casa: las
 cuotas de DraftKings que usa la app tienen 5–8%. `match_model.devig` aplica
 el método al pronóstico (1X2 y más/menos 2.5 del partido) y al comparador.
+En la **señal de mercado** del modelo propio (los goles esperados que se
+despejan de las cuotas de cierre de partidos pasados) se probó lo mismo y la
+validación del modelo empeoró un poco (log loss +0.0007 ± 0.0004 en 3.889
+partidos de 10 ligas, peor en 7): sus pesos se eligieron con el método
+multiplicativo, así que ahí se queda (`market_signal.DEVIG_METHOD`).
 
 **Copas nacionales** (octubre de 2026). Se modelan como las internacionales,
 con las ligas de su país (ver "Datos"). El problema eran los equipos

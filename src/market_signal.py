@@ -38,7 +38,10 @@ MAX_DATE_GAP = pd.Timedelta(days=1)
 ESPN_ODDS_DAYS = 400  # ESPN guarda cuotas de partidos pasados desde finales de 2025: no se piden más antiguas
 
 _GOALS = np.arange(11)
-DEVIG_METHOD = "multiplicative"  # o "power" (match_model.devig): en evaluación para la señal (ver README)
+# Margen de las cuotas de cierre de la señal: en proporción. Con el método de potencia (match_model.devig, el mejor
+# para el pronóstico) la validación del modelo empeoró: log loss +0.0007 ± 0.0004 en 3.889 partidos de 10 ligas
+# (diciembre de 2026); los pesos de la señal se eligieron con el multiplicativo. Ver README.
+DEVIG_METHOD = "multiplicative"
 
 
 def devig_rows(odds: np.ndarray) -> np.ndarray:
