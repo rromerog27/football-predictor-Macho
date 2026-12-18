@@ -36,8 +36,12 @@ from src import match_model as mm
 from src import corners_cards as cc
 from src import market_picks as mp
 from src import markets
+from src import odds_compare as oc
 from src import performance as perf
 from src import value_history as vh
+from src.utils import get_logger
+
+logger = get_logger(__name__)
 
 MODEL_TTL_S = 3 * 3600  # igual que la caché del año/temporada en curso: el modelo ve los resultados nuevos
 DAY_TTL_S = 10 * 60
@@ -58,8 +62,9 @@ MONTHS = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agost
           "noviembre", "diciembre"]
 HIGHLIGHTS = ["Más claros", "Más parejos", "Vs mercado", "XI confirmados"]
 SORTS = ["Hora", "Liga", "Más claros"]
-VIEWS = ["Partidos", "Picks", "Mercados", "Analizar", "Rendimiento"]
+VIEWS = ["Partidos", "Picks", "Mercados", "Comparar", "Analizar", "Rendimiento"]
 PICK_VIEWS = ["Resultado", "Otros mercados", "Parlays"]
+COMPARE_PARAM = "partido"  # ?vista=comparar&partido=<clave>: abre Comparar con ese partido elegido
 # La regla de los picks en el backtest de 29 competiciones (8.846 partidos con cuotas de cierre, octubre de 2026):
 # (picks, proporción que ganó, ROI a cuota de cierre). Ver README.
 PICKS_BACKTEST = (753, 0.737, 0.008)
@@ -379,6 +384,14 @@ span.pd-crest { background: var(--fc-surface-2); border: 1px solid var(--fc-bord
 .pd-form .E { background: var(--fc-surface-2); color: var(--fc-muted); }
 .pd-form .P { background: var(--fc-red-soft); color: var(--fc-red-ink); }
 .pd-detail a { color: var(--fc-blue); font-weight: 600; text-decoration: none; }
+/* -- Acceso directo al comparador desde un partido -- */
+.pd-act { display: inline-flex; align-items: center; gap: 6px; margin-top: 12px; padding: 7px 14px; border-radius: 999px;
+  font-size: .8rem; font-weight: 700; color: var(--fc-blue-ink) !important; background: var(--fc-blue-soft);
+  border: 1px solid color-mix(in srgb, var(--fc-blue) 25%, transparent); text-decoration: none !important;
+  transition: background-color .15s ease, border-color .15s ease; }
+.pd-act:hover { background: color-mix(in srgb, var(--fc-blue) 16%, var(--fc-surface));
+  border-color: color-mix(in srgb, var(--fc-blue) 45%, transparent); }
+.pd-act:focus-visible { outline: 2px solid var(--fc-blue); outline-offset: 2px; }
 
 /* -- Móvil: cada fila en dos líneas (hora · equipos · pronóstico / barra · over) y destacados deslizables -- */
 @media (max-width: 760px) {
@@ -391,8 +404,18 @@ span.pd-crest { background: var(--fc-surface-2); border: 1px solid var(--fc-bord
   .pd-hist-row > .pd-hist-pick { grid-area: pick; justify-self: start; max-width: 100%; }
   .pd-rec-row { grid-template-columns: 58px 14px minmax(0, 1fr) 56px 54px; gap: 6px; padding: 7px 12px; font-size: .8rem; }
   .pd-rec-row .pd-hist-date { font-size: .72rem; }
-  .st-key-pd_view button { padding-left: 7px; padding-right: 7px; }
-  .st-key-pd_view button p { font-size: .78rem; }
+  .st-key-pd_view button { padding-left: 9px; padding-right: 9px; }
+  .st-key-pd_view button p { font-size: .8rem; }
+  /* pestañas en una sola fila que se desliza de lado, en lugar de partirse en dos */
+  .st-key-pd_view, .st-key-pd_hl, .st-key-pd_pick_kind, .st-key-pd_sort { width: 100% !important; max-width: 100%; }
+  .st-key-pd_view [role="radiogroup"], .st-key-pd_hl [role="radiogroup"], .st-key-pd_pick_kind [role="radiogroup"],
+  .st-key-pd_sort [role="radiogroup"] { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none;
+    -webkit-overflow-scrolling: touch; padding-bottom: 2px; }
+  .st-key-pd_view [role="radiogroup"]::-webkit-scrollbar, .st-key-pd_hl [role="radiogroup"]::-webkit-scrollbar,
+  .st-key-pd_pick_kind [role="radiogroup"]::-webkit-scrollbar, .st-key-pd_sort [role="radiogroup"]::-webkit-scrollbar {
+    display: none; }
+  .st-key-pd_view button, .st-key-pd_hl button, .st-key-pd_pick_kind button, .st-key-pd_sort button {
+    flex: 0 0 auto; white-space: nowrap; }
   .pd-mk-grid, .pd-mk-hl, .pd-parlays { grid-template-columns: minmax(0, 1fr); }
   .pd-cols { display: none; }
   .pd-row > summary { grid-template-columns: 48px minmax(0, 1fr) 96px; grid-template-areas:
@@ -846,6 +869,13 @@ def _status(item: DayItem, tz: str, now: pd.Timestamp) -> tuple[str, str]:
     return f"{_local(kickoff, tz):%H:%M}", ""
 
 
+def _compare_link(item: DayItem, tz: str) -> str:
+    """Enlace a la pestaña Comparar con este partido elegido (la página lo lee de la URL: ver COMPARE_PARAM)."""
+    day = _local(item.row["datetime"], tz).date().isoformat()
+    href = f"?fecha={day}&vista=comparar&{COMPARE_PARAM}={html.escape(item.key, quote=True)}"
+    return f"<a class='pd-act' href='{href}' target='_self'>Comparar con tu casa →</a>"
+
+
 def _row_html(item: DayItem, tz: str, now: pd.Timestamp, show_league: bool) -> str:
     row, pred = item.row, item.pred
     league = comps.BY_CODE[item.code].name
@@ -868,7 +898,7 @@ def _row_html(item: DayItem, tz: str, now: pd.Timestamp, show_league: bool) -> s
     best = int(pred.p_final.argmax())
     nums = "".join(f"<b>{x * 100:.0f}</b>" if k == best else f"<span>{x * 100:.0f}</span>"
                    for k, x in enumerate(pred.p_final))
-    body = (f"{_market_html(pred)}{_lineup_html(pred)}{_detail_html(pred)}")
+    body = (f"{_market_html(pred)}{_lineup_html(pred)}{_detail_html(pred)}{_compare_link(item, tz)}")
     return (
         f"<details class='pd-row' id='m-{item.key}'><summary>"
         f"{time_html}{teams_html}"
@@ -1097,6 +1127,9 @@ def _day_context(tz: str) -> DayContext | None:
                                     lineups=_row_lineups(code, row))
         except mm.PredictionError as exc:
             error = str(exc)
+        except Exception:  # un fallo inesperado deja ese partido sin pronóstico, no tumba la página del día
+            logger.exception("Pronóstico fallido: %s %s - %s", code, row["home"], row["away"])
+            error = "Sin pronóstico: falló el cálculo de este partido (error interno, quedó registrado)."
         items.append(DayItem(_safe_key(row["id"]), code, row, pred, error, *_team_ids(row)))
     return DayContext(day, items, models, query, mm.utc_now())
 
@@ -1219,7 +1252,7 @@ def _picks_html(picks: list[tuple[DayItem, perf.Pick]], tz: str, now: pd.Timesta
             f"<div><span>Cuota</span><b>{pk.odds:.2f}</b></div>"
             f"<div><span title='Ganancia esperada por unidad si el modelo tuviera razón'>Valor</span>"
             f"<b>{pk.value:+.0%}</b></div>"
-            f"</div>{_favorites_note(it.code)}</div>")
+            f"</div>{_favorites_note(it.code)}{_compare_link(it, tz)}</div>")
     return f"<div class='pd-picks'>{''.join(cards)}</div>"
 
 
@@ -1774,6 +1807,128 @@ def section_markets(tz: str) -> None:
     st.markdown(_checks_html(checks), unsafe_allow_html=True)
 
 
+# ---------------------------------------------------------------------------
+# Comparar: la cuota de tu casa contra el precio justo
+# ---------------------------------------------------------------------------
+
+VERDICT_PILL = {oc.VALUE: "ok", oc.FAIR: "val", oc.NO_VALUE: "miss"}
+
+
+def _reference_note(row: pd.Series, from_odds: bool) -> str:
+    if not from_odds:
+        return ("<div class='pd-note'><b>Este partido no tiene cuotas de referencia</b>: la probabilidad es la del "
+                "modelo propio, que en partidos ya jugados acierta menos que la casa. Tomá el veredicto con cuidado."
+                "</div>")
+    odds = [float(row[c]) for c in ("odds_h", "odds_d", "odds_a")]
+    margin = sum(1 / o for o in odds) - 1
+    return (f"<div class='pd-note'>Referencia: cuotas de DraftKings (vía ESPN) {odds[0]:.2f} · {odds[1]:.2f} · "
+            f"{odds[2]:.2f}, con {margin:.1%} de margen que se le quita por el método de potencia. Los demás mercados "
+            "salen de los goles que implican esas cuotas.</div>")
+
+
+def _bet_name(price: oc.FairPrice) -> str:
+    """El nombre de la apuesta sin la columna del mercado (en el celular no entran las dos)."""
+    if price.group == "Empate no válido":
+        return f"{price.label} (empate no válido)"
+    if price.group == "Total de goles":
+        return f"{price.label} goles"
+    if price.group == "Ambos anotan":
+        return f"Ambos anotan: {price.label.lower()}"
+    return price.label
+
+
+def _compare_table(prices: list[oc.FairPrice]) -> pd.DataFrame:
+    # "Tu cuota" al lado de la apuesta: en el celular las demás columnas quedan a la derecha, deslizando.
+    return pd.DataFrame({
+        "Apuesta": [_bet_name(p) for p in prices],
+        "Tu cuota": np.full(len(prices), np.nan),
+        "Justa": [round(p.fair_odds, 2) for p in prices],
+        "Mínima": [round(p.min_odds, 2) for p in prices],
+        "Prob.": [f"{p.p_win:.0%}" + (f" (+{p.p_push:.0%})" if p.p_push else "") for p in prices],
+    })
+
+
+def _stake_text(stake: float, bank: float) -> str:
+    if stake <= 0:
+        return "—"
+    return f"{stake * bank:,.0f}" if bank > 0 else f"{stake:.1%}"
+
+
+def _compare_results_html(rows: list[tuple[oc.FairPrice, oc.Evaluation]], bank: float) -> str:
+    order = {oc.VALUE: 0, oc.FAIR: 1, oc.NO_VALUE: 2}
+    cards = []
+    for price, ev in sorted(rows, key=lambda r: (order[r[1].verdict], -r[1].ev)):
+        cards.append(
+            "<div class='pd-pick-card'><div class='pd-pick-head'>"
+            f"<span class='pd-hl-top'>{_esc(price.group)}</span>"
+            f"<span class='pd-pill {VERDICT_PILL[ev.verdict]}'>{ev.verdict}</span></div>"
+            f"<div class='pd-pick-what'>{_esc(price.label)}</div><div class='pd-pick-grid'>"
+            f"<div><span>Cuota</span><b>{ev.odds:.2f}</b></div>"
+            f"<div><span>Justa</span><b>{price.fair_odds:.2f}</b></div>"
+            f"<div><span title='Ganancia esperada por cada unidad apostada'>Valor</span><b>{ev.ev:+.1%}</b></div>"
+            f"<div><span>Apostar</span><b>{_stake_text(ev.stake, bank)}</b></div></div>"
+            + (f"<div class='pd-note' style='margin:8px 0 0'>{ev.stake:.1%} de tu bank (un cuarto de Kelly)</div>"
+               if ev.stake > 0 else "") + "</div>")
+    return f"<div class='pd-picks'>{''.join(cards)}</div>"
+
+
+def section_compare(tz: str) -> None:
+    st.markdown("<div class='pd-note'>Escribí la cuota que te da tu casa de apuestas y te digo si paga más de lo que "
+                "vale la apuesta. <b>Ninguna apuesta es segura.</b></div>", unsafe_allow_html=True)
+    with st.expander("Cómo se calcula"):
+        st.markdown(
+            "- **Cuota justa:** la de las cuotas de referencia del partido (DraftKings) sin el margen de la casa, por "
+            "el método de potencia. En partidos ya jugados aciertan más que el modelo propio.\n"
+            f"- **Mínima:** la justa con {oc.CUSHION:.0%} menos de probabilidad, por si la referencia también se "
+            "equivoca. Desde ahí, tu cuota es **Con valor**.\n"
+            f"- **Precio justo:** no llega a la mínima, pero perdés menos del {oc.FAIR_BAND:.0%} esperado.\n"
+            f"- **Apostar:** {oc.KELLY_FRACTION:.0%} del criterio de Kelly, con tope del {oc.MAX_STAKE:.0%} del bank.\n"
+            "- **Sin cuotas de referencia** (algunos partidos de copa), la probabilidad es la del modelo propio y la "
+            "página lo avisa.")
+    ctx = _day_context(tz)
+    if ctx is None:
+        return
+    items = [it for it in ctx.items if it.pred is not None and _matches_query(it.row, ctx.query)]
+    _day_summary(ctx, tz)
+    if not items:
+        st.markdown("<div class='pd-empty'>Ningún partido con predicción para comparar.</div>", unsafe_allow_html=True)
+        return
+    keys = [it.key for it in items]
+    labels = {it.key: f"{_local(it.row['datetime'], tz):%H:%M} · {it.row['home']} – {it.row['away']} · "
+                      f"{comps.BY_CODE[it.code].name}" for it in items}
+    c1, c2 = st.columns([3, 1])
+    wanted = str(st.query_params.get(COMPARE_PARAM, ""))
+    chosen = c1.selectbox("Partido", keys, index=keys.index(wanted) if wanted in keys else 0, format_func=labels.get,
+                          key=f"pd_cmp_match_{ctx.day}")
+    bank = c2.number_input("Tu bank", min_value=0.0, value=8000.0, step=500.0, format="%.0f", key="pd_cmp_bank",
+                           help="Para pasar el monto sugerido de % del bank a dinero. 0: solo el porcentaje.")
+    it = items[keys.index(chosen)]
+    matrix, from_odds = oc.reference_matrix(it.pred, it.row)
+    st.markdown(_reference_note(it.row, from_odds), unsafe_allow_html=True)
+
+    prices = oc.fair_prices(matrix, it.pred.home, it.pred.away)
+    edited = st.data_editor(
+        _compare_table(prices), key=f"pd_cmp_{ctx.day}_{it.key}", hide_index=True, width="stretch",
+        disabled=["Apuesta", "Justa", "Mínima", "Prob."],
+        column_config={
+            "Tu cuota": st.column_config.NumberColumn(min_value=1.01, max_value=1000.0, step=0.01, format="%.2f",
+                                                      help="La cuota decimal que te da tu casa"),
+            "Justa": st.column_config.NumberColumn(format="%.2f", help="Cuota sin margen de la casa"),
+            "Mínima": st.column_config.NumberColumn(format="%.2f", help="Desde esta cuota, tiene valor"),
+            "Prob.": st.column_config.TextColumn(help="De ganar la apuesta; entre paréntesis, de que te "
+                                                      "devuelvan la plata (empate no válido)"),
+        })
+    rows = [(price, oc.evaluate(price, float(odds))) for price, odds in zip(prices, edited["Tu cuota"])
+            if pd.notna(odds) and float(odds) > 1]
+    if not rows:
+        st.markdown("<div class='pd-empty'>Escribí tus cuotas en la columna <b>Tu cuota</b> (por ejemplo 1.45) y "
+                    "acá aparece el veredicto de cada una.</div>", unsafe_allow_html=True)
+        return
+    n_value = sum(ev.verdict == oc.VALUE for _, ev in rows)
+    _section_title("Veredicto", f"{n_value} de {len(rows)} con valor")
+    st.markdown(_compare_results_html(rows, bank), unsafe_allow_html=True)
+
+
 @st.cache_data(ttl=24 * 3600, show_spinner=False)
 def _espn_team_ids(code: str) -> dict[str, str]:
     """Nombre de ESPN → id de equipo (para los escudos), del listado de equipos de la competición."""
@@ -2184,20 +2339,24 @@ default_tz = browser_tz if browser_tz else "UTC"
 
 st.markdown(
     "<div class='pd-head'><div class='pd-title'>Partidos del día</div>"
-    f"<div class='pd-sub'>Pronósticos de {len(comps.COMPETITIONS)} ligas y copas: las cuotas de la casa y un modelo "
-    "propio que busca valor</div></div>",
+    f"<div class='pd-sub'>{len(comps.COMPETITIONS)} ligas y copas · pronósticos desde las cuotas sin margen y un "
+    "comparador para tu casa de apuestas</div></div>",
     unsafe_allow_html=True)
 
 with st.sidebar:
     tz = st.selectbox("Zona horaria", tz_options, index=tz_options.index(default_tz), key="pd_tz",
                       help="Por defecto, la de tu navegador. Define qué partidos son \"del día\" y sus horas.")
-view = st.segmented_control("Sección", VIEWS, default="Partidos", key="pd_view",
+# ?vista=comparar (desde el enlace de un partido) abre esa pestaña; las demás, por su nombre en minúsculas
+_url_view = {v.lower(): v for v in VIEWS}.get(str(st.query_params.get("vista", "")).lower(), "Partidos")
+view = st.segmented_control("Sección", VIEWS, default=_url_view, key="pd_view",
                             required=True, label_visibility="collapsed")
 
 if view == "Picks":
     section_picks(tz)
 elif view == "Mercados":
     section_markets(tz)
+elif view == "Comparar":
+    section_compare(tz)
 elif view == "Analizar":
     section_manual(tz)
 elif view == "Rendimiento":
