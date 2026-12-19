@@ -41,6 +41,20 @@ def test_play_probability():
     assert npl.play_probability("Day-To-Day", "Recalled from the G League.", None, d) == (0.5, "duda")
 
 
+def test_play_probability_note_about_another_game():
+    """Una nota de "Day-To-Day" que habla de otro día no dice nada del partido: cuenta como duda."""
+    friday, sunday = date(2026, 12, 18), date(2026, 12, 20)
+    note = "Davis (back) has been ruled out for Friday's game against the Knicks."
+    assert npl.play_probability("Day-To-Day", note, None, sunday) == (0.5, "duda: nota de otro partido")
+    assert npl.play_probability("Day-To-Day", note, None, friday) == (0.0, "fuera")
+    assert npl.play_probability("Day-To-Day", "X is probable for Friday's game.", None, sunday)[0] == 0.5
+    assert npl.play_probability("Day-To-Day", "X is questionable for Sunday's game.", None, sunday) == (0.5, "duda")
+    assert npl.play_probability("Day-To-Day", "X won't play Sunday against Utah.", None, sunday)[0] == 0.0
+    assert npl.play_probability("Day-To-Day", "X missed Friday's game and is doubtful for Sunday.", None,
+                                sunday)[0] == 0.25
+    assert npl.play_probability("Out", "Ruled out for Friday's game.", None, sunday) == (0.0, "fuera")
+
+
 def _league(n_days: int = 40):
     """Dos equipos que juegan entre sí todos los días: en A juega una estrella (30 puntos en 35 minutos) y un
     suplente; en B, dos jugadores comunes. El último día la estrella no juega."""
