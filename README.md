@@ -242,6 +242,7 @@ football_predictor/
 | `src/espn_source.py` | Descarga y caché del marcador de ESPN (resultados, tiros, córners, tarjetas, calendario, campo neutral, estadio, cuotas de DraftKings) y cálculo del xG aproximado con tiros. |
 | `views/nba.py` | Página NBA, con cuatro vistas: los partidos del día con las cuotas de DraftKings sin margen y el modelo al lado, los picks del día con su récord, el ranking de equipos del modelo y su rendimiento contra el cierre de la casa. Solo presenta. |
 | `src/nba_source.py` | Descarga y caché del marcador de la NBA en ESPN (mes a mes: resultados, estadísticas de equipo, cuotas de DraftKings de los partidos por jugar) y de las cuotas de cierre de los ya jugados desde la ficha de cada partido. |
+| `src/nba_players.py` | Bajas de jugadores para el modelo de la NBA: valor de cada jugador (game score por minuto sobre un reemplazo), cuánto cambia cada equipo según quién juega, la probabilidad de jugar según el reporte de lesionados de ESPN y la corrección del pronóstico. |
 | `src/nba_model.py` | Modelo de equipos de la NBA (ataque y defensa por puntos con localía y cansancio, ponderado por recencia), sus probabilidades de ganador, spread y total, el pronóstico día a día sin datos del futuro, la comparación con la casa y las reglas de picks (totales y ganador) con su récord. |
 | `src/visualizations.py` | Construye los gráficos Plotly (barras, radar, evolución de forma, mapas de calor, importancia de variables) a partir de datos ya calculados. |
 | `src/utils.py` | Funciones auxiliares compartidas: división segura, formateo de porcentajes/métricas, logging, semilla aleatoria y umbrales de suficiencia de datos. |
@@ -1001,9 +1002,11 @@ marcador mes a mes (`dates=AAAAMM`) trae resultados y estadísticas de equipo de
 cada partido desde al menos 2015, y para los partidos por jugar las cuotas de
 DraftKings (ganador, spread y total, de apertura y de cierre). Las cuotas de los
 partidos ya jugados salen de la ficha de cada uno; ESPN las guarda desde
-2025-26 (en 2023-24 y 2024-25 no hay). La ficha también trae la estadística de
-cada jugador por partido y ESPN publica el reporte de lesionados: es la base del
-paso siguiente (ajustar por ausencias).
+2025-26 (en 2023-24 y 2024-25 no hay). La misma ficha trae la planilla de cada
+jugador (minutos, puntos, tiros, rebotes, asistencias, +/-…), que usa el ajuste
+por bajas; para los partidos por jugar, el plantel de cada equipo y el reporte
+de lesionados de ESPN (`/injuries`: "Out" o "Day-To-Day" con una nota que dice
+si está en duda, difícil o probable).
 
 **Modelo de equipos** (`src/nba_model.py`). Cada partido da dos filas, los puntos
 de cada equipo: media + ataque del equipo + defensa del rival + localía +
@@ -1042,17 +1045,61 @@ pronóstico hecho solo con los días anteriores):
 - Por eso la página muestra primero la casa (sin margen, método de potencia)
   y el modelo como segunda opinión, igual que en el fútbol.
 
+**Bajas de jugadores** (`src/nba_players.py`, diciembre de 2026). El modelo de
+equipos ve a cada equipo con los jugadores que tuvo en la ventana; el ajuste
+suma o resta según quién juega hoy:
+
+- Valor de cada jugador: *game score* por minuto (puntos, tiros, rebotes,
+  asistencias, robos, tapones, pérdidas, faltas) sobre el de un reemplazo
+  (0.25, el percentil 10 de la NBA), encogido con 300 minutos de reemplazo y
+  con los mismos pesos por recencia que el modelo de equipos.
+- Cambio del equipo: valor × (minutos esperados hoy − minutos promedio en los
+  partidos del equipo de la ventana). Resta la estrella lesionada y el que se
+  fue en un traspaso; suma el que vuelve de una lesión larga o llegó hace poco.
+- Pasa a puntos con 0.37 por punto de game score en la diferencia y 0.09 en el
+  total. Ese coeficiente y los parámetros (grilla de encogimiento, reemplazo y
+  vida media de los minutos) se eligieron en 2024-25; las diferencias entre
+  combinaciones fueron chicas. Una estrella afuera resta entre 3 y 5 puntos
+  (Wembanyama 5.2, Doncic 4.1, Giannis 3.8 al 18/12/2026).
+- Hoy: plantel de ESPN y reporte de lesionados; "Out" = no juega, doubtful
+  25%, questionable 50%, probable 90%. Los de menos de 10 minutos juegan según
+  sus últimos 10 partidos.
+
+Medido en los mismos partidos con cuotas de cierre (en la historia, con quién
+jugó de verdad: ESPN no guarda el reporte de cada día, así que esto es lo mejor
+que puede dar el ajuste; en vivo el reporte puede cambiar hasta el inicio):
+
+| | Casa (cierre) | Modelo sin bajas | Modelo con bajas |
+|---|---|---|---|
+| Error de la diferencia, 2025-26 | 14.27 | 14.87 | 14.44 |
+| Error de la diferencia, 2026-27 | 13.87 | 14.55 | 14.38 |
+| Error del total, 2025-26 | 18.34 | 19.07 | 19.07 |
+| Error del total, 2026-27 | 17.72 | 18.50 | 18.49 |
+| Log loss del ganador, 2025-26 | 0.578 | 0.605 | 0.588 |
+| Log loss del ganador, 2026-27 | 0.599 | 0.633 | 0.628 |
+
+- Las bajas cierran buena parte de la distancia con la casa en la diferencia
+  y el ganador (en 2026-27 el acierto del favorito igual bajó de 64.9% a
+  63.7%); en el total no cambian nada. El +/- en cancha, probado como segunda
+  medida, no agregó.
+- Sigue sin ganarle al cierre: apostar el spread donde el modelo con bajas se
+  separa 3+ puntos del cierre salió 46% en 2025-26 y 45% en 2026-27, y
+  mezclarlo con la casa no mejora.
+
 **Picks** (vista Picks; reglas en `src/nba_model.py`, récord con el pronóstico
-día a día de cada partido jugado). Al 18/12/2026, 2025-26 | 2026-27:
+día a día de cada partido jugado, con las bajas). Al 18/12/2026, 2025-26 |
+2026-27:
 
 | Pick | Salieron | ROI |
 |---|---|---|
-| Total, línea a favor (el pick) | 62% (167 de 268) \| 61% (64 de 105) | +18% |
-| Total, línea quieta | 43% (26 de 60) \| 40% (8 de 20) | −19% |
-| Total, línea en contra | 45% (76 de 170) \| 44% (30 de 68) | −15% |
-| Ganador, fijo (85%+) | 86% (25 de 29) \| 88% (7 de 8) | −7% |
-| Ganador, intermedio (75–85%) | 84% (125 de 148) \| 80% (45 de 56) | −5% |
-| Ganador, arriesgado (65–75%) | 80% (204 de 255) \| 73% (69 de 94) | 0% |
+| Total, línea a favor (el pick) | 62% (166 de 268) \| 59% (61 de 103) | +17% |
+| Total, línea quieta | 40% (24 de 60) \| 42% (8 de 19) | −23% |
+| Total, línea en contra | 45% (61 de 136) \| 44% (28 de 63) | −15% |
+| Ganador, fijo (85%+) | 94% (58 de 62) \| 83% (10 de 12) | −1% |
+| Ganador, intermedio (75–85%) | 83% (146 de 175) \| 87% (41 de 47) | −3% |
+| Ganador, arriesgado (65–75%) | 75% (199 de 266) \| 69% (72 de 105) | −5% |
+
+Sin las bajas daban casi lo mismo (totales a favor 62% | 61%).
 
 - **Total**: el modelo se separa 3 puntos o más de la apertura de DraftKings y
   la línea ya se movió al menos medio punto hacia el modelo. Se cuenta a la

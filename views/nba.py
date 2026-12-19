@@ -4,8 +4,10 @@ Datos de ESPN (`src/nba_source.py`) y modelo de ataque/defensa por puntos con lo
 cansancio (`src/nba_model.py`). Medido contra el cierre de DraftKings en 1.463 partidos de
 2025-26 y 2026-27, el modelo se equivoca más que la casa (ver la vista Rendimiento y el
 README): por eso la probabilidad que se muestra primero es la de la casa sin margen, y el
-modelo va como segunda opinión. La vista Picks junta las reglas que se sostuvieron en los
-partidos jugados (`nm.total_pick`, `nm.winner_pick`) con su récord.
+modelo va como segunda opinión. El modelo se corrige por las bajas de jugadores
+(`src/nba_players.py`: planillas de ESPN, plantel y reporte de lesionados). La vista Picks junta
+las reglas que se sostuvieron en los partidos jugados (`nm.total_pick`, `nm.winner_pick`) con
+su récord.
 """
 
 from __future__ import annotations
@@ -20,6 +22,7 @@ import requests
 import streamlit as st
 
 from src import nba_model as nm
+from src import nba_players as npl
 from src import nba_source as ns
 
 LOGO = "https://a.espncdn.com/i/teamlogos/nba/500/{}.png"  # por abreviatura de ESPN en minúscula
@@ -74,6 +77,14 @@ PAGE_CSS = """
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .nb-foot { font-size: .78rem; color: var(--fc-muted); line-height: 1.45; margin-top: 8px; }
 .nb-foot.lean { color: var(--fc-text); }
+.nb-out { margin-top: 8px; font-size: .78rem; color: var(--fc-muted); line-height: 1.5; display: flex; flex-direction: column;
+  gap: 2px; }
+.nb-out .lbl { font-size: .72rem; font-weight: 600; color: var(--fc-faint); }
+.nb-out div { display: flex; flex-wrap: wrap; gap: 0 10px; align-items: baseline; }
+.nb-out b { color: var(--fc-text); font-weight: 700; min-width: 36px; }
+.nb-out span { color: var(--fc-text); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.nb-out em { font-style: normal; color: var(--fc-muted); }
+.nb-out span.up { color: var(--fc-green-ink); }
 .nb-pill { display: inline-flex; align-items: center; font-size: .7rem; font-weight: 700; padding: 2px 8px; border-radius: 999px;
   background: var(--fc-surface-2); color: var(--fc-muted); border: 1px solid var(--fc-border); white-space: nowrap; }
 .nb-pill.live { background: var(--fc-red-soft); color: var(--fc-red-ink); border-color: transparent; }
@@ -179,21 +190,75 @@ def _day_games(day: date) -> pd.DataFrame:
     return ns.with_past_odds(games, session) if not games.empty and games["completed"].any() else games
 
 
+@st.cache_data(ttl=3600, show_spinner=False)
+def _box(ids: tuple[str, ...]) -> pd.DataFrame:
+    """Planilla de cada jugador de esos partidos jugados (la primera vez baja una ficha por partido)."""
+    return ns.box_frame(ns.fetch_box_scores(list(ids)))
+
+
 @st.cache_data(ttl=600, show_spinner=False)
-def _context(day: date, today: date) -> tuple[pd.DataFrame, nm.Ratings | None, str]:
-    """Tabla de partidos (temporada anterior y actual más los del día) con descanso, y ratings ajustados
-    con lo jugado antes de `day`."""
+def _availability(today: date) -> tuple[dict[str, set[str]] | None, pd.DataFrame | None, str]:
+    """Planteles y reporte de lesionados de ESPN al momento; si el reporte no se pudo bajar, (None, None, motivo).
+    Sin los 30 planteles, los de cada equipo salen de quién jugó su último partido ahí."""
+    session = requests.Session()
+    try:
+        injuries = ns.fetch_injuries(session)
+    except ns.NBASourceError as exc:
+        return None, None, str(exc)
+    rosters = ns.fetch_rosters(session)
+    return (rosters if len(rosters) == len(ns.NBA_TEAM_IDS) else None), injuries, ""
+
+
+@st.cache_data(ttl=600, show_spinner=False)
+def _context(day: date, today: date) -> dict:
+    """Partidos (temporada anterior y actual más los del día) con descanso, ratings ajustados con lo jugado antes
+    de `day` y el pronóstico de cada partido del día corregido por las bajas: `table`, `ratings`, `error`, `preds`
+    (id → Prediction), `deltas` (id → (TeamDelta local, TeamDelta visitante)) y `players_error`."""
     season = ns.season_of(day)
     table = _season_games((season - 1, season), today)
     day_games = _day_games(day)
     if not day_games.empty:
         table = pd.concat([table[~table["id"].isin(day_games["id"])], day_games], ignore_index=True)
     table = nm.add_rest(table.sort_values("date").reset_index(drop=True))
+    out = {"table": table, "ratings": None, "error": "", "preds": {}, "deltas": {}, "players_error": ""}
     try:
         ratings = nm.fit(table, pd.Timestamp(day), season)
     except ValueError as exc:
-        return table, None, str(exc)
-    return table, ratings, ""
+        out["error"] = str(exc)
+        return out
+    out["ratings"] = ratings
+    games = table[table["day"] == pd.Timestamp(day)]
+    for row in games.itertuples():
+        out["preds"][row.id] = nm.predict(ratings, row.home_id, row.away_id, bool(row.neutral), bool(row.home_b2b),
+                                          bool(row.away_b2b))
+    if games.empty:
+        return out
+    try:  # bajas: si algo falla, quedan los pronósticos del modelo de equipos
+        done = table[table["completed"] & (table["day"] <= pd.Timestamp(day))]
+        b = npl.prepare_box(_box(tuple(done["id"])), table)
+        state = npl.player_state(b, pd.Timestamp(day), season)
+        played = b[b["min"] > 0].groupby(["id", "team_id"])["athlete_id"].apply(list).to_dict()
+        live = [row for row in games.itertuples() if not row.completed]
+        rosters, injuries, avail_error = _availability(today) if live and day >= today else (None, None, "")
+        for row in games.itertuples():
+            pair = []
+            for team in (row.home_id, row.away_id):
+                if row.completed:
+                    who = played.get((row.id, team))
+                    if who is None:
+                        break
+                    pair.append(npl.team_delta(state, team, dict.fromkeys(who, 1.0)))
+                elif injuries is not None:
+                    plays, notes = npl.live_plays(state, team, (rosters or {}).get(team) if rosters else None,
+                                                  injuries, day)
+                    pair.append(npl.team_delta(state, team, plays, notes))
+            if len(pair) == 2:
+                out["deltas"][row.id] = tuple(pair)
+                out["preds"][row.id] = npl.adjust(out["preds"][row.id], *pair)
+        out["players_error"] = avail_error
+    except ns.NBASourceError as exc:
+        out["players_error"] = str(exc)
+    return out
 
 
 def _records(table: pd.DataFrame, day: date) -> dict[str, tuple[int, int]]:
@@ -246,7 +311,7 @@ def _num(value) -> float:
     return x
 
 
-def _game_html(row, ratings: nm.Ratings | None, records: dict, tz: str) -> str:
+def _game_html(row, pred: nm.Prediction | None, deltas: tuple | None, records: dict, tz: str) -> str:
     when = row.date.tz_convert(tz)
     if row.completed:
         status = "<span class='nb-pill'>Final</span>"
@@ -283,8 +348,7 @@ def _game_html(row, ratings: nm.Ratings | None, records: dict, tz: str) -> str:
     grid = ["<span></span><span>Ganador</span><span>Spread</span><span>Total</span>",
             "<span>Casa</span>" + "".join(f"<b>{c}</b>" for c in casa)]
     foot = ""
-    if ratings is not None:
-        pred = nm.predict(ratings, row.home_id, row.away_id, bool(row.neutral), bool(row.home_b2b), bool(row.away_b2b))
+    if pred is not None:
         grid.append(f"<span>Modelo</span><i>{_fav_pct(row, pred.p_home)}</i><i>{_fav_line(row, pred.margin)}</i>"
                     f"<i>{pred.total:.1f}</i>")
         parts = []
@@ -303,7 +367,41 @@ def _game_html(row, ratings: nm.Ratings | None, records: dict, tz: str) -> str:
             foot += (f"<div class='nb-foot lean'>El modelo se separa {abs(pred.total - opened):.1f} puntos de la línea de "
                      f"apertura ({opened:.1f}): se inclina por el {side}. En Picks, si la línea ya se movió a su favor.</div>")
     return (f"<div class='nb-game'><div class='nb-top'><b>{when:%H:%M}</b>{status}{kind}{neutral}{tired}</div>{teams}"
-            f"<div class='nb-grid'>{''.join(grid)}</div>{foot}</div>")
+            f"<div class='nb-grid'>{''.join(grid)}</div>{_absences_html(row, deltas)}{foot}</div>")
+
+
+def _short_name(name: str) -> str:
+    """"Luka Doncic" → "Doncic" (los apellidos compuestos quedan: "Gilgeous-Alexander")."""
+    parts = name.split()
+    if len(parts) > 2 and parts[-1].rstrip(".") in ("Jr", "Sr", "II", "III", "IV"):
+        return " ".join(parts[-2:])
+    return parts[-1] if parts else name
+
+
+def _signed(x: float) -> str:
+    return f"{x:+.1f}".replace("-", "−")
+
+
+def _absences_html(row, deltas: tuple | None) -> str:
+    """Bajas de cada equipo que mueven el pronóstico (medio punto o más) y los que vuelven."""
+    if deltas is None:
+        return ""
+    lines = []
+    for abbr, d in ((row.home_abbr, deltas[0]), (row.away_abbr, deltas[1])):
+        bits = []
+        for p in d.out()[:4]:
+            note = p.note or ("no juega" if row.completed else "juega poco")
+            bits.append(f"<span title='{_esc(p.name)}: {_esc(note)}'>{_esc(_short_name(p.name))} "
+                        f"<em>{_esc(note)}</em> {_signed(p.points)}</span>")
+        for p in d.back()[:2]:
+            bits.append(f"<span class='up' title='{_esc(p.name)}: el equipo se ajustó con pocos partidos suyos'>"
+                        f"{_esc(_short_name(p.name))} <em>vuelve</em> {_signed(p.points)}</span>")
+        if bits:
+            lines.append(f"<div><b>{_esc(abbr)}</b>{''.join(bits)}</div>")
+    if not lines:
+        return ""
+    title = "Quién jugó" if row.completed else "Bajas"
+    return f"<div class='nb-out'><span class='lbl'>{title} (puntos de diferencia)</span>{''.join(lines)}</div>"
 
 
 def _day_band(day: date, n: int, tz: str, extra: str = "") -> None:
@@ -330,11 +428,12 @@ def section_games(tz: str, today: date) -> None:
     day = _pick_day(tz)
     with st.spinner("Buscando los partidos y ajustando el modelo…"):
         try:
-            table, ratings, error = _context(day, today)
+            ctx = _context(day, today)
         except ns.NBASourceError as exc:
             st.markdown(f"<div class='nb-empty'>No se pudieron bajar los partidos de ESPN ({_esc(exc)}). "
                         "Probá de nuevo en un rato.</div>", unsafe_allow_html=True)
             return
+    table, error = ctx["table"], ctx["error"]
     games = table[table["day"] == pd.Timestamp(day)].sort_values(["date", "id"])
     games = games.reindex(columns=list(dict.fromkeys([*games.columns, *ns.ODDS_COLUMNS])))  # días sin ninguna cuota
     if games.empty:
@@ -346,12 +445,16 @@ def section_games(tz: str, today: date) -> None:
               f" {len(games) - with_odds} sin cuotas de la casa todavía.")
     if error:
         st.warning(f"No se pudo ajustar el modelo: {error}")
+    if ctx["players_error"]:
+        st.warning(f"No se pudo bajar el reporte de lesionados ({ctx['players_error']}): el modelo va sin las bajas.")
     st.markdown("<div class='nb-note'><b>Casa</b>: cuotas de DraftKings vía ESPN, sin el margen de la casa. "
-                "<b>Modelo</b>: ataque y defensa de cada equipo con más peso a lo reciente, más localía y cansancio. "
-                "En los partidos jugados, la casa le ganó al modelo (ver Rendimiento): tomá la casa como base y el "
-                "modelo como segunda opinión.</div>", unsafe_allow_html=True)
+                "<b>Modelo</b>: ataque y defensa de cada equipo con más peso a lo reciente, más localía, cansancio y "
+                "las <b>bajas</b> del reporte de lesionados de ESPN (cuánto le resta cada jugador que no juega o está en "
+                "duda; se actualiza cada 10 minutos). En los partidos jugados, la casa le ganó al modelo (ver "
+                "Rendimiento): tomá la casa como base y el modelo como segunda opinión.</div>", unsafe_allow_html=True)
     records = _records(table, day)
-    cards = "".join(_game_html(row, ratings, records, tz) for row in games.itertuples())
+    cards = "".join(_game_html(row, ctx["preds"].get(row.id), ctx["deltas"].get(row.id), records, tz)
+                    for row in games.itertuples())
     st.markdown(f"<div class='nb-games'>{cards}</div>", unsafe_allow_html=True)
 
 
@@ -406,11 +509,13 @@ def _short_day(day: pd.Timestamp) -> str:
     return f"{WEEKDAYS[day.weekday()][:3]} {day:%d/%m}"
 
 
-def _day_picks(games: pd.DataFrame, ratings: nm.Ratings) -> tuple[list, list]:
+def _day_picks(games: pd.DataFrame, preds: dict[str, nm.Prediction]) -> tuple[list, list]:
     """(totales, ganadores) del día: listas de (fila, pick)."""
     totals, winners = [], []
     for row in games.itertuples():
-        pred = nm.predict(ratings, row.home_id, row.away_id, bool(row.neutral), bool(row.home_b2b), bool(row.away_b2b))
+        pred = preds.get(row.id)
+        if pred is None:
+            continue
         tp = nm.total_pick(pred.total, _num(row.total_open), _num(row.total))
         if tp is not None:
             totals.append((row, tp))
@@ -515,11 +620,12 @@ def section_picks(tz: str, today: date) -> None:
     day = _pick_day(tz)
     with st.spinner("Buscando los partidos y ajustando el modelo…"):
         try:
-            table, ratings, error = _context(day, today)
+            ctx = _context(day, today)
         except ns.NBASourceError as exc:
             st.markdown(f"<div class='nb-empty'>No se pudieron bajar los partidos de ESPN ({_esc(exc)}). "
                         "Probá de nuevo en un rato.</div>", unsafe_allow_html=True)
             return
+    table, ratings, error = ctx["table"], ctx["ratings"], ctx["error"]
     games = table[table["day"] == pd.Timestamp(day)].sort_values(["date", "id"])
     games = games.reindex(columns=list(dict.fromkeys([*games.columns, *ns.ODDS_COLUMNS])))
     if games.empty:
@@ -537,7 +643,7 @@ def section_picks(tz: str, today: date) -> None:
     summary = nm.pick_summary(hist)
     rates = _rates(summary)
 
-    totals, winners = _day_picks(games, ratings)
+    totals, winners = _day_picks(games, ctx["preds"])
     picks = [(row, tp) for row, tp in totals if tp.status == "a favor"]
     skipped = [(row, tp) for row, tp in totals if tp.status != "a favor"]
     no_odds = int(games["total"].isna().sum())
@@ -609,7 +715,8 @@ def section_picks(tz: str, today: date) -> None:
 
 def section_teams(tz: str, today: date) -> None:
     day = pd.Timestamp.now(tz=tz).date()
-    table, ratings, error = _context(day, today)
+    ctx = _context(day, today)
+    table, ratings, error = ctx["table"], ctx["ratings"], ctx["error"]
     if ratings is None:
         st.markdown(f"<div class='nb-empty'>No se pudo ajustar el modelo: {_esc(error)}</div>", unsafe_allow_html=True)
         return
@@ -640,9 +747,13 @@ def _walk_forward(season: int, today: date) -> pd.DataFrame:
     """Pronósticos día a día de la temporada anterior y la actual (con la historia de la de antes), con las
     cuotas de DraftKings de cada partido jugado."""
     games = ns.fetch_seasons([season - 2, season - 1, season], today=today)
+    box = _box(tuple(games.loc[games["completed"], "id"]))  # la misma ficha trae las cuotas de cierre
     recent = ns.with_past_odds(games[games["season"] >= season - 1])
-    games = pd.concat([games[games["season"] < season - 1], recent], ignore_index=True)
-    return nm.walk_forward(nm.add_rest(games.sort_values("date").reset_index(drop=True)), [season - 1, season])
+    games = nm.add_rest(pd.concat([games[games["season"] < season - 1], recent], ignore_index=True)
+                        .sort_values("date").reset_index(drop=True))
+    wf = nm.walk_forward(games, [season - 1, season])
+    b = npl.prepare_box(box, games)
+    return npl.with_deltas(wf, npl.history_deltas(b, games, [season - 1, season]))
 
 
 @st.cache_data(ttl=6 * 3600, show_spinner=False)
@@ -664,7 +775,8 @@ def _kpi(label: str, value: str, sub: str) -> str:
 
 def section_performance(tz: str, today: date) -> None:
     season = ns.season_of(today)
-    with st.spinner("Midiendo el modelo contra la casa (la primera vez baja las cuotas de cada partido)…"):
+    with st.spinner("Midiendo el modelo contra la casa (la primera vez baja la ficha de cada partido: un par de "
+                    "minutos)…"):
         ev = _evaluation(season, today)
     total = ev[0]
     if not total.get("n"):
@@ -674,16 +786,22 @@ def section_performance(tz: str, today: date) -> None:
     seasons = " y ".join(ns.season_label(s) for s in (season - 1, season) if ev[s].get("n"))
     n_games = f"{total['n']:,}".replace(",", ".")
     st.markdown(f"<div class='nb-note'>{n_games} partidos jugados de {seasons} con cuotas de cierre de DraftKings. "
-                "Cada pronóstico del modelo se hizo solo con los partidos anteriores a ese día. Error típico: cuántos "
-                "puntos se aleja la predicción del resultado real (menos es mejor).</div>", unsafe_allow_html=True)
+                "Cada pronóstico del modelo se hizo solo con los partidos anteriores a ese día, y con las bajas de "
+                "quién jugó de verdad (ESPN no guarda el reporte de lesionados de cada día: hoy el modelo usa el "
+                "reporte, que puede cambiar hasta el inicio). Error típico: cuántos puntos se aleja la predicción "
+                "del resultado real (menos es mejor).</div>", unsafe_allow_html=True)
     hits, bets = total["total_open_hits"], total["total_open_bets"]
+
+    def without(key: str, fmt: str) -> str:
+        return f"; sin las bajas, {format(total[key], fmt)}" if key in total else ""
+
     tiles = [
         _kpi("Diferencia de puntos", f"{total['margin_rmse_market']:.1f} / {total['margin_rmse_model']:.1f}",
-             "Error típico de la casa (spread de cierre) / del modelo"),
+             "Error típico de la casa (spread de cierre) / del modelo" + without("margin_rmse_base", ".1f")),
         _kpi("Total de puntos", f"{total['total_rmse_market']:.1f} / {total['total_rmse_model']:.1f}",
-             "Error típico de la casa (total de cierre) / del modelo"),
+             "Error típico de la casa (total de cierre) / del modelo" + without("total_rmse_base", ".1f")),
         _kpi("Ganador", f"{total['winner_market']:.0%} / {total['winner_model']:.0%}",
-             "Acertó el favorito de la casa / el del modelo"),
+             "Acertó el favorito de la casa / el del modelo" + without("winner_base", ".0%")),
         _kpi("Totales con la apertura", f"{hits / bets:.0%}" if bets else "—",
              f"{hits} de {bets} cuando el modelo se separa {nm.TOTAL_EDGE:.0f}+ puntos; a −110 hace falta 52.4%"),
     ]
@@ -702,7 +820,8 @@ def section_performance(tz: str, today: date) -> None:
                 "<th class='nb-hide-sm'>Log loss ganador</th><th>Totales apertura</th></tr></thead>"
                 f"<tbody>{''.join(rows)}</tbody></table>", unsafe_allow_html=True)
     st.markdown("<div class='nb-note' style='margin-top:12px'>En cada celda, primero la casa y después el modelo. "
-                "La casa se equivoca menos en todo: el modelo solo agrega algo frente a la línea de <b>apertura</b> "
+                "Las bajas acercan el modelo a la casa en la diferencia y el ganador (en el total casi no cambian), "
+                "pero la casa se sigue equivocando menos: el modelo solo agrega algo frente a la línea de <b>apertura</b> "
                 "(se adelanta en parte a cómo se mueve), y en los totales esa ventaja es chica y puede ser suerte. "
                 "Si tu casa abre las líneas antes que DraftKings, ahí es donde el modelo tiene más chances.</div>",
                 unsafe_allow_html=True)
@@ -715,7 +834,7 @@ def section_performance(tz: str, today: date) -> None:
 tz = _browser_tz()
 today = pd.Timestamp.now(tz="America/New_York").date()
 st.markdown("<div class='nb-head'><div class='nb-title'>NBA</div><div class='nb-sub'>Partidos del día con las cuotas "
-            "de la casa sin margen, un modelo de equipos al lado (ataque, defensa, localía y cansancio) y picks "
+            "de la casa sin margen, un modelo de equipos al lado (ataque, defensa, localía, cansancio y bajas) y picks "
             "medidos en partidos ya jugados.</div></div>",
             unsafe_allow_html=True)
 view = st.segmented_control("Sección", VIEWS, default=VIEWS[0], key="nb_view", required=True,
