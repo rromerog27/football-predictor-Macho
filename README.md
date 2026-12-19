@@ -1062,8 +1062,10 @@ suma o resta según quién juega hoy:
   combinaciones fueron chicas. Una estrella afuera resta entre 3 y 5 puntos
   (Wembanyama 5.2, Doncic 4.1, Giannis 3.8 al 18/12/2026).
 - Hoy: plantel de ESPN y reporte de lesionados; "Out" = no juega, doubtful
-  25%, questionable 50%, probable 90%. Los de menos de 10 minutos juegan según
-  sus últimos 10 partidos.
+  25%, questionable 50%, probable 90%. Una nota de "Day-To-Day" que nombra
+  otro día ("ruled out for Friday's game" leída para un partido del domingo)
+  no dice nada de este partido: cuenta como duda (50%). Los de menos de 10
+  minutos juegan según sus últimos 10 partidos.
 
 Medido en los mismos partidos con cuotas de cierre (en la historia, con quién
 jugó de verdad: ESPN no guarda el reporte de cada día, así que esto es lo mejor

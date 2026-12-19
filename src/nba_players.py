@@ -23,6 +23,7 @@ lesionados de ESPN, con una probabilidad de jugar para los que están en duda.
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field, replace
 from datetime import date
 
@@ -214,11 +215,20 @@ def with_deltas(wf: pd.DataFrame, deltas: pd.DataFrame, params: PlayerParams = D
 
 _OUT_WORDS = ("won't play", "will not play", "ruled out", "won't suit up", "will miss", "is out ", "out for ",
               "sidelined", "won't return", "not playing")
+_WEEKDAYS = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
+
+
+def _other_game(comment: str, game_day: date) -> bool:
+    """La nota nombra días de la semana y ninguno es el del partido: habla de otro partido ("ruled out for Friday's
+    game" leída para el del domingo) y no dice nada de este."""
+    named = {d for d in _WEEKDAYS if re.search(rf"\b{d}\b", comment)}
+    return bool(named) and _WEEKDAYS[game_day.weekday()] not in named
 
 
 def play_probability(status: str, comment: str, return_date: str | None, game_day: date) -> tuple[float, str]:
     """(probabilidad de jugar, estado en castellano) según el reporte de lesionados de ESPN: "Out" o
-    "Day-To-Day" y la nota corta (en inglés), que dice si está en duda, difícil o probable."""
+    "Day-To-Day" y la nota corta (en inglés), que dice si está en duda, difícil o probable. `game_day` es el día
+    del partido en EE. UU.: una nota de "Day-To-Day" sobre otro día cuenta como duda."""
     c = f" {comment.lower()} "
     if status == "Out":
         try:
@@ -226,6 +236,8 @@ def play_probability(status: str, comment: str, return_date: str | None, game_da
         except ValueError:
             back = False
         return (0.5, "duda: vuelve según ESPN") if back else (0.0, "fuera")
+    if _other_game(c, game_day):
+        return 0.5, "duda: nota de otro partido"
     if "doubtful" in c:
         return 0.25, "difícil que juegue"
     if "questionable" in c or "game-time" in c:
